@@ -1,0 +1,1 @@
+# apotek-smart-pos

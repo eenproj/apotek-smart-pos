@@ -26,3 +26,14 @@
 | `src/features/data-integrity/` | Integritas data/repair | `js_integrity_engine.html` |
 
 Catatan: pengelompokan ini adalah lokasi sumber di GitHub, bukan perubahan nama file partial yang diminta oleh `include()` GAS. Proses flatten/assembly dijadwalkan untuk M3.
+
+## Alur build setelah M3
+
+- Sumber utama: `src/` (folder domain/sidebar).
+- Pemetaan nama output: `BUILD-MANIFEST.json`.
+- Jalankan dari root repository: `python tools/build.py`.
+- Keluaran GAS HTML datar: `dist/gas/`.
+- Keluaran PWA satu file: `dist/pwa/index.bundle.html`.
+- Verifikasi baseline awal: `python tools/build.py --verify-baseline`.
+
+Assembler mempertahankan nama partial Stage 8 agar `include()` tidak perlu diubah.

@@ -6245,35 +6245,12 @@ function page(p){
   featureLoad.then(()=>{
     if(CURRENT_PAGE!==p)return;
     const f={
-      dashboard:()=>renderDashboard(),
-      produk:()=>renderProduk(),
-      kategori:()=>renderSimpleMaster('kategori'),
-      satuan:()=>renderSimpleMaster('satuan'),
-      rak:()=>renderSimpleMaster('rak'),
-      supplier:()=>renderSupplier(),
-      users:()=>renderUsers(),
-      rencana:()=>renderRencana(),
-      pesanan:()=>renderPesananPembelian(),
-      pembelian:()=>renderPembelian(),
-      returBeli:()=>renderReturBeli(),
-      kasir:()=>renderKasir(),
-      penjualan:()=>renderPenjualan(),
-      returJual:()=>renderReturJual(),
-      stok:()=>renderStok(),
-      opname:()=>renderOpname(),
-      kartuStok:()=>renderKartuStokMutasi(),
-      laporan:()=>renderLaporan(),
-      profilApotek:()=>renderProfilApotek(),
-      pengaturan:()=>renderPengaturan(),
-      backupRestore:()=>renderBackupRestore(),
-      printerStruk:()=>renderPrinterStruk(),
-      auditLog:()=>renderAuditLog(),
-      licenses:()=>renderLicenseManagement(),
-      tenants:()=>renderTenantManagement(),
-      systemHealthDashboard:()=>renderSystemHealthIntegrityDashboard_(),
-      systemHealth:()=>renderSystemHealthCenter(),
-      dataIntegrity:()=>renderDataIntegrityCenter(),
-      dataArchiving:()=>renderDataArchivingCenter()
+      dashboard:()=>renderDashboard(),produk:()=>renderProduk(),kategori:()=>renderSimpleMaster('kategori'),satuan:()=>renderSimpleMaster('satuan'),rak:()=>renderSimpleMaster('rak'),supplier:()=>renderSupplier(),
+      users:()=>renderUsers(),rencana:()=>renderRencana(),pesanan:()=>renderPesananPembelian(),pembelian:()=>renderPembelian(),returBeli:()=>renderReturBeli(),
+      kasir:()=>renderKasir(),penjualan:()=>renderPenjualan(),returJual:()=>renderReturJual(),stok:()=>renderStok(),opname:()=>renderOpname(),kartuStok:()=>renderKartuStokMutasi(),
+      laporan:()=>renderLaporan(),profilApotek:()=>renderProfilApotek(),pengaturan:()=>renderPengaturan(),backupRestore:()=>renderBackupRestore(),printerStruk:()=>renderPrinterStruk(),
+      auditLog:()=>renderAuditLog(),licenses:()=>renderLicenseManagement(),tenants:()=>renderTenantManagement(),systemHealthDashboard:()=>renderSystemHealthIntegrityDashboard_(),
+      systemHealth:()=>renderSystemHealthCenter(),dataIntegrity:()=>renderDataIntegrityCenter(),dataArchiving:()=>renderDataArchivingCenter()
     };
     if(f[p]){
       const result=f[p]();

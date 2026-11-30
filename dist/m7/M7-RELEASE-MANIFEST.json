@@ -1,7 +1,7 @@
 {
   "stage": "M7 — Controlled Production Deployment & Post-Deployment Verification",
-  "release_id": "APOTEK-M7-20261130-191253",
-  "prepared_at": "2026-11-30T19:12:53+0700",
+  "release_id": "APOTEK-M7-20261130-235432",
+  "prepared_at": "2026-11-30T23:54:32+0700",
   "prepared_by": "een",
   "deployment_performed": false,
   "production_approval": {
@@ -93,13 +93,13 @@
   "artifacts": {
     "gas": {
       "path": "artifacts\\apotek-smart-pos-gas-deployment.zip",
-      "sha256": "6eea6d9e5b6240b41c66e14de33865c0352a84a42ba4644f0f7d9aa209692ad6",
-      "bytes": 500180
+      "sha256": "c0f165c909b99d93e2f4c8533003cf04b309e126005c6a80e92b85c02eb92618",
+      "bytes": 500231
     },
     "pwa": {
       "path": "artifacts\\apotek-smart-pos-pwa-deployment.zip",
-      "sha256": "0fbb25cb7fa7aa7451790be913dcf7c43d9b2b98e2cb50a161ca428371d84b1f",
-      "bytes": 276960
+      "sha256": "014621ece04ee3a5a2ebd0c97306dd0c657f3c2f3259d7dda01c2f163de6993c",
+      "bytes": 277003
     }
   },
   "deployment_order": [

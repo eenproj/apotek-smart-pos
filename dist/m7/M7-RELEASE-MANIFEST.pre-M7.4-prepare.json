@@ -1,0 +1,115 @@
+{
+  "stage": "M7 — Controlled Production Deployment & Post-Deployment Verification",
+  "release_id": "APOTEK-M7-20261130-191253",
+  "prepared_at": "2026-11-30T19:12:53+0700",
+  "prepared_by": "een",
+  "deployment_performed": false,
+  "production_approval": {
+    "status": "PENDING_OPERATOR_CONFIRMATION",
+    "approved_by": null
+  },
+  "production_identity": {
+    "verified": true,
+    "verified_by": "een",
+    "gas_production_deployment_id": "https://script.google.com/macros/s/AKfycbwhMTDZyTNyL2nIDni9_Hw2C1gM6bIB9hMvBLBtdRaknINJkLtc2TqpkoHot1dcJquyUg/exec",
+    "gas_previous_version": 434,
+    "gas_staging_deployment_id": "https://script.google.com/macros/s/AKfycbxhtRJl_oxPdQDS5adWc7b6sANfeDkEcdhuqfkaZb85gSPPcoPyVKRmD9fyinjLkunw1Q/exec",
+    "pwa_previous_commit_sha": "a46a84f14bf996c369e7fdde1d1993e7d77af510"
+  },
+  "m6": {
+    "report": "dist\\m6\\M6-PREDEPLOY-REPORT.json",
+    "sha256": "420055e092be6be7f3b50f53bbe639f7af6a40795f301ef30a3e6dd1ed71b8cb",
+    "summary": {
+      "passed": 8,
+      "failed": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "static_predeploy_ready": true,
+      "staging_verified": true,
+      "production_release_ready": true
+    }
+  },
+  "backup": {
+    "environment": "production",
+    "backup_type": "pre-deployment-full-json-backup",
+    "backup_ref": {
+      "spreadsheet_backup_id": "JSON_EXPORT:Cadangan_Apotek_Auto_20261130_104845(2).json",
+      "gas_production_deployment_id": "https://script.google.com/macros/s/AKfycbwhMTDZyTNyL2nIDni9_Hw2C1gM6bIB9hMvBLBtdRaknINJkLtc2TqpkoHot1dcJquyUg/exec",
+      "gas_previous_version": "434",
+      "pwa_previous_commit_sha": "a46a84f14bf996c369e7fdde1d1993e7d77af510"
+    },
+    "created_at": "2026-11-30T09:26:54+07:00",
+    "verified_by": "een",
+    "components": [
+      "json_backup",
+      "gas_previous_version",
+      "pwa_previous_commit"
+    ],
+    "restore_tested": true,
+    "restore_verified_by": "een",
+    "restore_tested_at": "2026-11-30T10:48:49+07:00",
+    "restore_test_environment": "json-isolated-dry-run",
+    "restore_test_method": "json-validation-dry-run",
+    "json_restore_evidence": {
+      "backup_file": "Cadangan_Apotek_Auto_20261130_104845.json",
+      "backup_sha256": "c8320e25bc78353b4b0323cce6b6cc858dd1eca5bac37113e04306e5a5aa6c49",
+      "backup_bytes": 959938,
+      "backup_format": "apotek-full-backup",
+      "backup_format_version": 3,
+      "backup_created_at": "2026-11-30 10:48:31",
+      "backup_created_by": "SCHEDULED_BACKUP",
+      "source_spreadsheet_id": "1qjbUSgkgrzaIR1ezxRw5RuzuEWZiSSxfwcM8puinQUI",
+      "validation_report_file": "JSON-RESTORE-DRY-RUN-REPORT.M7.2.2.json",
+      "validation_report_sha256": "195beb27f8c0c76a8f25200ea005e9e1dad81b6ebbbff1ded9810b9076e446c5",
+      "validation_report_bytes": 821,
+      "restore_mode": "json-validation-dry-run",
+      "write_to_production": false
+    },
+    "restore_result": "PASS",
+    "production_identity_verified": true,
+    "notes": "Bukti mengacu pada file ekspor JSON asli. Dry-run hanya validasi JSON; tidak melakukan pemulihan maupun penulisan ke database produksi. Status pemeriksaan PASS tetap merupakan laporan operator."
+  },
+  "json_backup_validation": {
+    "mode": "json-validation-dry-run",
+    "backup_file": "dist\\m7\\backup\\Cadangan_Apotek_Auto_20261130_104845.json",
+    "backup_sha256": "c8320e25bc78353b4b0323cce6b6cc858dd1eca5bac37113e04306e5a5aa6c49",
+    "backup_bytes": 959938,
+    "validation_report_file": "dist\\m7\\backup\\JSON-RESTORE-DRY-RUN-REPORT.M7.2.2.json",
+    "validation_report_sha256": "195beb27f8c0c76a8f25200ea005e9e1dad81b6ebbbff1ded9810b9076e446c5",
+    "validation_report_bytes": 821,
+    "format": "apotek-full-backup",
+    "format_version": 3,
+    "table_count": 25,
+    "checks_reported_pass": [
+      "master_product",
+      "transactions",
+      "batch_and_stock",
+      "tenant_isolation",
+      "data_consistency"
+    ],
+    "checks_are_operator_reported": true,
+    "remote_restore_performed": false
+  },
+  "artifacts": {
+    "gas": {
+      "path": "artifacts\\apotek-smart-pos-gas-deployment.zip",
+      "sha256": "6eea6d9e5b6240b41c66e14de33865c0352a84a42ba4644f0f7d9aa209692ad6",
+      "bytes": 500180
+    },
+    "pwa": {
+      "path": "artifacts\\apotek-smart-pos-pwa-deployment.zip",
+      "sha256": "0fbb25cb7fa7aa7451790be913dcf7c43d9b2b98e2cb50a161ca428371d84b1f",
+      "bytes": 276960
+    }
+  },
+  "deployment_order": [
+    "GAS backend versioned deployment",
+    "PWA static deployment",
+    "production smoke verification"
+  ],
+  "rollback_policy": {
+    "gas": "Create a new deployment using the recorded previous Apps Script version; retain the current deployment until verification completes.",
+    "pwa": "Revert the production Pages branch to the recorded 40-character Git commit SHA; do not delete history.",
+    "data": "Restore spreadsheet backup only after explicit incident assessment; never automatically overwrite live data."
+  }
+}

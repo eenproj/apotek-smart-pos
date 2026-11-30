@@ -91,9 +91,20 @@ def main():
             if token not in bt: raise RuntimeError(f'API Bridge token missing: {token}')
         m=re.search(r'gasWebAppUrl\s*:\s*[\'\"]([^\'\"]+)',ct)
         if not m or not safe_url(m.group(1)): raise RuntimeError('pwa-config gasWebAppUrl missing or not HTTPS')
+        configured_gas=m.group(1)
+        root_cfg=ROOT/'pwa-config.js'
+        if root_cfg.is_file():
+            rt=root_cfg.read_text(encoding='utf-8',errors='replace')
+            rm=re.search(r'gasWebAppUrl\s*:\s*[\'\"]([^\'\"]+)',rt)
+            if not rm or rm.group(1)!=configured_gas:
+                raise RuntimeError('root pwa-config.js and deploy-assets/pwa/pwa-config.js use different GAS endpoints')
+        # During staging probes, enforce exact endpoint identity; HTTPS alone is insufficient.
+        if args.probe:
+            if not safe_url(args.gas_url) or configured_gas.rstrip('/')!=args.gas_url.rstrip('/'):
+                raise RuntimeError('PWA gasWebAppUrl does not exactly match the explicitly supplied staging --gas-url')
         if 'index.bundle.html' not in (ROOT/'dist/deploy/DEPLOYMENT-STATUS.json').read_text(encoding='utf-8') and not bundle.exists():
             raise RuntimeError('PWA bundle not registered in deployment status')
-        add(rows,'PWA entry and runtime assets','PASS',f'bundle={bundle.stat().st_size} bytes; bridge/config present; configured GAS URL is HTTPS')
+        add(rows,'PWA entry and runtime assets','PASS',f'bundle={bundle.stat().st_size} bytes; bridge/config present; configured GAS URL matches staging probe when enabled')
     except Exception as e: add(rows,'PWA entry and runtime assets','FAIL',str(e))
 
     # Secret hygiene: reject obvious credential literals in public PWA config.

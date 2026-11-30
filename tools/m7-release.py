@@ -54,37 +54,148 @@ def check_gas_deployment_url(value, label):
         fail(f"{label} must be a complete Google Apps Script /exec deployment URL")
 
 
-def check_backup(backup, args):
+def safe_root_file(relative_path, label, base_dir=None):
+    """Resolve an evidence path beneath the project root; reject traversal/absolute paths."""
+    raw = Path(str(relative_path or ""))
+    if not str(relative_path or "").strip() or raw.is_absolute():
+        fail(f"{label} must be a non-empty relative path under the project root")
+    base = Path(base_dir).resolve() if base_dir else ROOT.resolve()
+    candidate = (base / raw).resolve()
+    try:
+        candidate.relative_to(ROOT.resolve())
+    except ValueError:
+        fail(f"{label} escapes the project root")
+    if not candidate.is_file():
+        fail(f"{label} file not found: {relative_path}")
+    return candidate
+
+
+def check_json_backup_evidence(backup, evidence_path):
+    """Validate a JSON-export + JSON-only dry-run; this does not perform a restore."""
+    if backup.get("backup_type") != "pre-deployment-full-json-backup":
+        fail("JSON backup evidence backup_type must be pre-deployment-full-json-backup")
+    if backup.get("restore_test_environment") != "json-isolated-dry-run":
+        fail("JSON dry-run environment must be json-isolated-dry-run")
+    if backup.get("restore_test_method") != "json-validation-dry-run":
+        fail("restore_test_method must be json-validation-dry-run")
+    if backup.get("restore_tested") is not True or backup.get("restore_result") != "PASS":
+        fail("JSON dry-run evidence must explicitly report restore_tested=true and restore_result=PASS")
+    if not backup.get("restore_verified_by") or not backup.get("restore_tested_at"):
+        fail("JSON dry-run evidence requires restore_verified_by and restore_tested_at")
+
+    components = backup.get("components")
+    required_components = {"json_backup", "gas_previous_version", "pwa_previous_commit"}
+    if not isinstance(components, list) or not required_components.issubset(set(components)):
+        fail("JSON backup components must include json_backup, gas_previous_version, pwa_previous_commit")
+
+    refs = backup.get("backup_ref")
+    if not isinstance(refs, dict):
+        fail("backup_ref must be an object")
+    for key in ("gas_production_deployment_id", "gas_previous_version", "pwa_previous_commit_sha"):
+        if not refs.get(key):
+            fail(f"backup_ref.{key} is required")
+
+    json_ev = backup.get("json_restore_evidence")
+    if not isinstance(json_ev, dict):
+        fail("json_restore_evidence object is required for JSON-based dry-run")
+    evidence_dir = Path(evidence_path).resolve().parent
+    backup_file = safe_root_file(json_ev.get("backup_file"), "json_restore_evidence.backup_file", evidence_dir)
+    backup_digest = sha(backup_file)
+    backup_bytes = backup_file.stat().st_size
+    if backup_digest != str(json_ev.get("backup_sha256", "")).lower():
+        fail("Backup JSON SHA-256 does not match json_restore_evidence.backup_sha256")
+    if backup_bytes != json_ev.get("backup_bytes"):
+        fail("Backup JSON byte size does not match json_restore_evidence.backup_bytes")
+
+    try:
+        payload = read_json(backup_file)
+    except Exception as exc:
+        fail(f"Backup JSON cannot be parsed: {exc}")
+    if not isinstance(payload, dict):
+        fail("Backup JSON root must be an object")
+    if payload.get("format") != "apotek-full-backup":
+        fail("Backup JSON format must be apotek-full-backup")
+    if str(payload.get("versiFormat")) != str(json_ev.get("backup_format_version", "")):
+        fail("Backup JSON format version does not match evidence")
+    if not isinstance(payload.get("data"), dict):
+        fail("Backup JSON must contain a data object")
+    for key in ("aplikasi", "dibuatPada", "dibuatOleh", "spreadsheetId"):
+        if not payload.get(key):
+            fail(f"Backup JSON metadata field {key} is missing")
+    if json_ev.get("backup_format") != payload.get("format"):
+        fail("Backup JSON format metadata does not match evidence")
+
+    report_file = safe_root_file(json_ev.get("validation_report_file"), "json_restore_evidence.validation_report_file", evidence_dir)
+    report_digest = sha(report_file)
+    report_bytes = report_file.stat().st_size
+    if report_digest != str(json_ev.get("validation_report_sha256", "")).lower():
+        fail("Dry-run report SHA-256 does not match evidence")
+    if report_bytes != json_ev.get("validation_report_bytes"):
+        fail("Dry-run report byte size does not match evidence")
+    try:
+        report = read_json(report_file)
+    except Exception as exc:
+        fail(f"Dry-run report JSON cannot be parsed: {exc}")
+    if report.get("method") != "json-validation-dry-run" or report.get("result") != "PASS":
+        fail("Dry-run report method/result must be json-validation-dry-run/PASS")
+    if report.get("source_backup_sha256", "").lower() != backup_digest:
+        fail("Dry-run report source_backup_sha256 does not match the actual backup JSON")
+    if report.get("source_backup_file") != backup_file.name:
+        fail("Dry-run report source_backup_file does not match the actual backup JSON filename")
+    if report.get("source_backup_bytes") != backup_bytes:
+        fail("Dry-run report source_backup_bytes does not match the actual backup JSON size")
+    if report.get("write_to_production") is not False or report.get("operational_data_modified") is not False:
+        fail("Dry-run report must explicitly set write_to_production=false and operational_data_modified=false")
+    required_checks = ("master_product", "transactions", "batch_and_stock", "tenant_isolation", "data_consistency")
+    checks = report.get("checks", {})
+    failed_checks = [key for key in required_checks if checks.get(key) != "PASS"]
+    if failed_checks:
+        fail("Dry-run report checks missing/not PASS: " + ", ".join(failed_checks))
+    if report.get("tested_by") != backup.get("restore_verified_by") or report.get("tested_at") != backup.get("restore_tested_at"):
+        fail("Dry-run report tester/timestamp do not match backup evidence")
+    if json_ev.get("restore_mode") != "json-validation-dry-run" or json_ev.get("write_to_production") is not False:
+        fail("Evidence must explicitly declare json-validation-dry-run and write_to_production=false")
+    if "target_spreadsheet_id" in json_ev or "restore_target_spreadsheet_id" in json_ev:
+        fail("JSON-only dry-run must not identify a spreadsheet restore target")
+
+    return {
+        "mode": "json-validation-dry-run",
+        "backup_file": str(backup_file.relative_to(ROOT)),
+        "backup_sha256": backup_digest,
+        "backup_bytes": backup_bytes,
+        "validation_report_file": str(report_file.relative_to(ROOT)),
+        "validation_report_sha256": report_digest,
+        "validation_report_bytes": report_bytes,
+        "format": payload.get("format"),
+        "format_version": payload.get("versiFormat"),
+        "table_count": len(payload["data"]),
+        "checks_reported_pass": list(required_checks),
+        "checks_are_operator_reported": True,
+        "remote_restore_performed": False,
+    }
+
+
+def check_backup(backup, args, evidence_path):
     required = ("environment", "backup_type", "backup_ref", "created_at", "verified_by", "restore_tested")
     missing = [k for k in required if k not in backup or (k != "restore_tested" and not backup.get(k))]
     if missing:
         fail("Backup evidence missing: " + ", ".join(missing))
     if backup["environment"] != "production":
         fail("Backup evidence environment must be production")
-    if backup["restore_tested"] is not True or backup.get("restore_result") != "PASS":
-        fail("Restore readiness must be explicitly tested and restore_result must be PASS")
-    if backup.get("restore_test_environment") != "isolated-test-copy":
-        fail("Restore test must identify isolated-test-copy as its environment")
-    if not backup.get("restore_verified_by") or not backup.get("restore_tested_at"):
-        fail("Restore evidence must include restore_verified_by and restore_tested_at")
-    components = backup.get("components")
-    required_components = {"spreadsheet_data", "gas_previous_version", "pwa_previous_commit"}
-    if not isinstance(components, list) or not required_components.issubset(set(components)):
-        fail("Backup components must include spreadsheet_data, gas_previous_version, pwa_previous_commit")
+    if backup.get("production_identity_verified") is not True:
+        fail("Backup evidence must set production_identity_verified=true after manual verification")
+    if not args.production_identity_confirmed:
+        fail("Production identity confirmation required; add --production-identity-confirmed only after manual verification")
 
     refs = backup.get("backup_ref")
     if not isinstance(refs, dict):
-        fail("backup_ref must be an object containing separately identified production rollback references")
-    for key in ("spreadsheet_backup_id", "gas_production_deployment_id", "gas_previous_version", "pwa_previous_commit_sha"):
-        if not refs.get(key):
-            fail(f"backup_ref.{key} is required")
-
-    check_gas_deployment_url(refs["gas_production_deployment_id"], "backup_ref.gas_production_deployment_id")
+        fail("backup_ref must be an object containing production rollback references")
+    check_gas_deployment_url(refs.get("gas_production_deployment_id"), "backup_ref.gas_production_deployment_id")
     if refs["gas_production_deployment_id"].rstrip("/") == args.staging_gas_deployment_id.rstrip("/"):
         fail("Production GAS deployment URL matches the supplied staging GAS URL")
-    if not POSITIVE_INT.fullmatch(str(refs["gas_previous_version"])):
+    if not POSITIVE_INT.fullmatch(str(refs.get("gas_previous_version", ""))):
         fail("gas_previous_version must be the numeric Apps Script version, not an archive hash")
-    if not HEX40.fullmatch(str(refs["pwa_previous_commit_sha"])):
+    if not HEX40.fullmatch(str(refs.get("pwa_previous_commit_sha", ""))):
         fail("pwa_previous_commit_sha must be a 40-character Git commit SHA, not an archive SHA-256")
 
     expected = {
@@ -96,10 +207,25 @@ def check_backup(backup, args):
         actual = str(refs[key]).lower() if key.endswith("sha") else str(refs[key])
         if actual != supplied:
             fail(f"Backup evidence {key} does not match the explicitly supplied production rollback identity")
-    if backup.get("production_identity_verified") is not True:
-        fail("Backup evidence must set production_identity_verified=true after manual verification")
-    if not args.production_identity_confirmed:
-        fail("Production identity confirmation required; add --production-identity-confirmed only after manual verification")
+
+    if backup.get("backup_type") == "pre-deployment-full-json-backup":
+        json_details = check_json_backup_evidence(backup, evidence_path)
+    else:
+        if backup.get("restore_tested") is not True or backup.get("restore_result") != "PASS":
+            fail("Restore readiness must be explicitly tested and restore_result must be PASS")
+        if backup.get("restore_test_environment") != "isolated-test-copy":
+            fail("Non-JSON restore test must identify isolated-test-copy as its environment")
+        if not backup.get("restore_verified_by") or not backup.get("restore_tested_at"):
+            fail("Restore evidence must include restore_verified_by and restore_tested_at")
+        components = backup.get("components")
+        required_components = {"spreadsheet_data", "gas_previous_version", "pwa_previous_commit"}
+        if not isinstance(components, list) or not required_components.issubset(set(components)):
+            fail("Backup components must include spreadsheet_data, gas_previous_version, pwa_previous_commit")
+        if not refs.get("spreadsheet_backup_id"):
+            fail("backup_ref.spreadsheet_backup_id is required for non-JSON backup evidence")
+        json_details = None
+
+    return json_details
 
 
 def prepare(args):
@@ -114,7 +240,7 @@ def prepare(args):
         fail("--gas-previous-version must be a numeric Apps Script version")
     if not HEX40.fullmatch(args.pwa_previous_commit):
         fail("--pwa-previous-commit must be a 40-character Git commit SHA")
-    check_backup(backup, args)
+    json_backup_details = check_backup(backup, args, backup_path)
 
     status_path = ROOT / "dist/deploy/DEPLOYMENT-STATUS.json"
     status = read_json(status_path)
@@ -160,6 +286,7 @@ def prepare(args):
         },
         "m6": {"report": str(m6_path), "sha256": sha(m6_path), "summary": m6.get("summary", {})},
         "backup": backup,
+        "json_backup_validation": json_backup_details,
         "artifacts": artifacts,
         "deployment_order": [
             "GAS backend versioned deployment",
@@ -175,7 +302,11 @@ def prepare(args):
     output = ROOT / "dist/m7/M7-RELEASE-MANIFEST.json"
     write_json(output, manifest)
     print(f"[PASS] M6 authorization validated: {m6.get('summary', {})}")
-    print("[PASS] Backup and isolated restore evidence validated")
+    if json_backup_details:
+        print(f"[PASS] JSON backup parsed; SHA-256/size and dry-run report validated: {json_backup_details['backup_file']}")
+        print("[PASS] JSON dry-run is explicitly no-write; operator-reported checks are not independently re-executed")
+    else:
+        print("[PASS] Backup and isolated restore evidence validated")
     print("[PASS] Production/staging GAS identities are distinct and explicitly matched")
     print("[PASS] GAS version and PWA Git commit formats validated")
     print("[PASS] GAS/PWA archive hashes and CRC validated")

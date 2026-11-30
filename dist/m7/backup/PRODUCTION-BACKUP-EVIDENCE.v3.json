@@ -1,0 +1,32 @@
+{
+  "environment": "production",
+  "backup_type": "pre-deployment-full-json-backup",
+  "backup_ref": {
+    "spreadsheet_backup_id": "1G49MCII93I3QFB7lVr1qu2bp6ha8S0m5",
+    "gas_production_deployment_id": "https://script.google.com/macros/s/AKfycbwhMTDZyTNyL2nIDni9_Hw2C1gM6bIB9hMvBLBtdRaknINJkLtc2TqpkoHot1dcJquyUg/exec",
+    "gas_previous_version": "434",
+    "pwa_previous_commit_sha": "a46a84f14bf996c369e7fdde1d1993e7d77af510"
+  },
+  "created_at": "2026-11-30T09:26:54+07:00",
+  "verified_by": "een",
+  "components": [
+    "json_backup",
+    "gas_previous_version",
+    "pwa_previous_commit"
+  ],
+  "restore_tested": true,
+  "restore_verified_by": "een",
+  "restore_tested_at": "2026-11-30T10:48:49+07:00",
+  "restore_test_environment": "json-isolated-dry-run",
+  "restore_test_method": "json-validation-dry-run",
+  "json_restore_evidence": {
+    "backup_file": "dist/m7/backup/PRODUCTION-BACKUP-EVIDENCE.v3.json",
+    "backup_sha256": "c8320e25bc78353b4b0323cce6b6cc858dd1eca5bac37113e04306e5a5aa6c49",
+    "backup_bytes": 0,
+    "validation_report_file": "dist/m7/backup/JSON-RESTORE-DRY-RUN-REPORT.json",
+    "validation_report_sha256": "71229530916ca4fe20a136fd671f7d43a3c185888a3951e49c373fba4d0b6e82"
+  },
+  "restore_result": "PASS",
+  "production_identity_verified": true,
+  "notes": "Restore dry-run berbasis validasi JSON. Tidak melakukan penulisan atau pemulihan ke database produksi."
+}

@@ -1,0 +1,16 @@
+{
+  "method": "json-validation-dry-run",
+  "result": "PASS",
+  "source_backup_sha256": "c8320e25bc78353b4b0323cce6b6cc858dd1eca5bac37113e04306e5a5aa6c49",
+  "tested_by": "een",
+  "tested_at": "2026-11-30T10:48:49+07:00",
+  "checks": {
+    "master_product": "PASS",
+    "transactions": "PASS",
+    "batch_and_stock": "PASS",
+    "tenant_isolation": "PASS",
+    "data_consistency": "PASS"
+  },
+  "write_to_production": false,
+  "notes": "Isi berdasarkan hasil pemeriksaan yang benar-benar dijalankan. Jangan mengisi PASS jika pemeriksaan tidak dilakukan."
+}

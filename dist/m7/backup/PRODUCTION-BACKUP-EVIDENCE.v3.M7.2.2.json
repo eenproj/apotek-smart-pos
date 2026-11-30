@@ -1,0 +1,40 @@
+{
+  "environment": "production",
+  "backup_type": "pre-deployment-full-json-backup",
+  "backup_ref": {
+    "spreadsheet_backup_id": "JSON_EXPORT:Cadangan_Apotek_Auto_20261130_104845(2).json",
+    "gas_production_deployment_id": "https://script.google.com/macros/s/AKfycbwhMTDZyTNyL2nIDni9_Hw2C1gM6bIB9hMvBLBtdRaknINJkLtc2TqpkoHot1dcJquyUg/exec",
+    "gas_previous_version": "434",
+    "pwa_previous_commit_sha": "a46a84f14bf996c369e7fdde1d1993e7d77af510"
+  },
+  "created_at": "2026-11-30T09:26:54+07:00",
+  "verified_by": "een",
+  "components": [
+    "json_backup",
+    "gas_previous_version",
+    "pwa_previous_commit"
+  ],
+  "restore_tested": true,
+  "restore_verified_by": "een",
+  "restore_tested_at": "2026-11-30T10:48:49+07:00",
+  "restore_test_environment": "json-isolated-dry-run",
+  "restore_test_method": "json-validation-dry-run",
+  "json_restore_evidence": {
+    "backup_file": "Cadangan_Apotek_Auto_20261130_104845.json",
+    "backup_sha256": "c8320e25bc78353b4b0323cce6b6cc858dd1eca5bac37113e04306e5a5aa6c49",
+    "backup_bytes": 959938,
+    "backup_format": "apotek-full-backup",
+    "backup_format_version": 3,
+    "backup_created_at": "2026-11-30 10:48:31",
+    "backup_created_by": "SCHEDULED_BACKUP",
+    "source_spreadsheet_id": "1qjbUSgkgrzaIR1ezxRw5RuzuEWZiSSxfwcM8puinQUI",
+    "validation_report_file": "JSON-RESTORE-DRY-RUN-REPORT.M7.2.2.json",
+    "validation_report_sha256": "195beb27f8c0c76a8f25200ea005e9e1dad81b6ebbbff1ded9810b9076e446c5",
+    "validation_report_bytes": 821,
+    "restore_mode": "json-validation-dry-run",
+    "write_to_production": false
+  },
+  "restore_result": "PASS",
+  "production_identity_verified": true,
+  "notes": "Bukti mengacu pada file ekspor JSON asli. Dry-run hanya validasi JSON; tidak melakukan pemulihan maupun penulisan ke database produksi. Status pemeriksaan PASS tetap merupakan laporan operator."
+}

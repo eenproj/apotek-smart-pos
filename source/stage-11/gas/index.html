@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apotek Transaction System v111</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<script>window.tailwind = {config:{prefix:'tw-',corePlugins:{preflight:false},theme:{extend:{fontFamily:{sans:['Plus Jakarta Sans','Inter','Arial','sans-serif']}}}}};</script>
+<script src="https://cdn.tailwindcss.com"></script>
+
+
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+
+
+
+
+
+
+
+
+
+
+<!-- v125: lapisan notifikasi/dialog selalu di atas modal aktif. Elemen UI ini berada langsung di body sehingga tidak terperangkap stacking context konten/modal. -->
+
+
+<!-- v126: pada smartphone, summary bar default collapsed dan hanya menyisakan tab mengambang. -->
+
+
+
+
+
+
+
+
+
+
+<!-- v127: premium application workspace theme aligned with the existing login page.
+     All selectors are scoped to #app (and its application overlays); #login is untouched. -->
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<!-- v130: global theme consistency layer for every application page and overlay.
+     Uses the existing navy/blue/teal workspace palette; leaves login and semantic status colors intact. -->
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<script>window.APOTEK_PWA_MODE=true;window.ApotekPwaAssetStatus={config:"PENDING",bridge:"PENDING",updatedAt:Date.now()};</script>
+<script src="./pwa-config.js" onload="window.ApotekPwaAssetStatus.config='LOADED';window.ApotekPwaAssetStatus.updatedAt=Date.now()" onerror="window.ApotekPwaAssetStatus.config='FAILED';window.ApotekPwaAssetStatus.updatedAt=Date.now();console.error('[APOTEK_PWA] pwa-config.js failed to load')"></script><script src="./api-bridge.js" onload="window.ApotekPwaAssetStatus.bridge=(window.ApotekApiBridgeStatus&&window.ApotekApiBridgeStatus.state==='READY')?'READY':'LOADED_NOT_READY';window.ApotekPwaAssetStatus.updatedAt=Date.now();console.info('[APOTEK_PWA] Bridge asset load status',window.ApotekPwaAssetStatus,window.ApotekApiBridgeStatus||null)" onerror="window.ApotekPwaAssetStatus.bridge='FAILED_TO_LOAD';window.ApotekPwaAssetStatus.updatedAt=Date.now();console.error('[APOTEK_PWA] api-bridge.js failed to load')"></script>
+<?!= include('css_global'); ?>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#123b63">
+</head>
+<body data-reset-token="<?= passwordResetToken || '' ?>">
+<?!= include('body_shell'); ?>
+<?!= include('js_dashboard'); ?>
+<?!= include('js_product'); ?>
+<?!= include('js_purchase'); ?>
+<?!= include('js_sales'); ?>
+<?!= include('js_returns'); ?>
+<?!= include('js_inventory'); ?>
+<?!= include('js_reports'); ?>
+<?!= include('js_export'); ?>
+<?!= include('js_integrity'); ?>
+<?!= include('js_audit'); ?>
+<?!= include('js_backup'); ?>
+<?!= include('js_archiving'); ?>
+<?!= include('js_master_data'); ?>
+<?!= include('js_supplier'); ?>
+<?!= include('js_pharmacy_profile'); ?>
+<?!= include('js_configuration'); ?>
+<?!= include('js_tenant'); ?>
+<?!= include('js_license'); ?>
+<?!= include('js_user_management'); ?>
+<?!= include('js_access_control'); ?>
+<?!= include('js_app_core'); ?>
+<?!= include('js_password_reset'); ?>
+<?!= include('js_system_health_integrity'); ?>
+<?!= include('js_integrity_interaction'); ?>
+<script src="./pwa-register.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<!-- Stage 10: Generic master data UI (kategori, satuan, rak). Shared delMaster remains in core. -->
+<script>
+function renderSimpleMaster(type){
+ const a=DATA.master[type];
+ $('view').innerHTML=`<div class="toolbar"><button class="btn primary" onclick="simpleForm('${type}')">+ Tambah</button></div><div class="section">${table(['Nama','Status','Aksi'],a.map(x=>`<tr><td>${esc(x.Nama)}</td><td><span class="badge ${x.Status==='AKTIF'?'green':'red'}">${x.Status}</span></td><td><button class="btn sm" onclick='simpleForm("${type}",${JSON.stringify(x)})' title="Edit" aria-label="Edit" type="button">${apotekSvg('edit')}</button> <button class="btn sm danger" onclick="delMaster('${type}','${x.ID}')" title="Hapus" aria-label="Hapus" type="button">🗑️</button></td></tr>`))}</div>`;
+}
+function simpleForm(type,x={}){
+ openModal((x.ID?'Edit ':'Tambah ')+type,`<label>Nama</label><input id="simpleNama" value="${esc(x.Nama||'')}"><label>Status</label><select id="simpleStatus"><option ${x.Status!=='NONAKTIF'?'selected':''}>AKTIF</option><option ${x.Status==='NONAKTIF'?'selected':''}>NONAKTIF</option></select><br><br>${formButton('Simpan',`saveSimple('${type}','${x.ID||''}')`)}`);
+}
+async function saveSimple(type,id){try{await call('saveMaster',TOKEN,type,{ID:id||'',Nama:$('simpleNama').value,Status:$('simpleStatus').value});closeModal();await refreshAfterMutation_([type]);page(type);showToast('Data tersimpan')}catch(e){customAlert(e.message)}}
+</script>

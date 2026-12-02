@@ -1,0 +1,29 @@
+STAGE 8 — LAPORAN, GRAFIK TRANSAKSI & EXPORT ENGINE MODULARIZATION
+
+New modules
+- gas/js_reports.html: REPORT_PREVIEW_PAGE state, renderLaporan(), report preview helpers,
+  report date/currency formatting, price-history trend rendering, loadReportPreview().
+- gas/js_export.html: downloadBlobFile(), buildCsvBlob(), downloadReport(),
+  exportStockMutationCsv().
+
+Existing chart module
+- Dashboard transaction charts remain in gas/js_dashboard.html from Stage 2:
+  chart mode/navigation, getDashboardChart calls, SVG bar rendering and tooltip behavior.
+  They were not duplicated or moved in Stage 8.
+
+Backend boundaries
+- Code.gs getReportPreview(), generateReport(), report row filtering, paging, chunking,
+  PDF/XLSX generation and Spreadsheet access remain unchanged.
+- No spreadsheet schema, report payload, API name, or tenant boundary was changed.
+
+Compatibility
+- Existing DOM IDs (repType, repFrom, repTo, repProduct, reportPreview, reportPreviewTitle,
+  reportPreviewCount), inline handler names and REPORT_PREVIEW_* globals are retained.
+- js_reports.html and js_export.html load before js_app_core.html.
+- exportStockMutationCsv() moved from js_inventory.html to js_export.html and uses
+  shared downloadBlobFile().
+
+Validation scope
+- Static syntax checks and include expansion are performed for this package.
+- Live Apps Script, real spreadsheet report output, browser download permissions,
+  Dashboard chart rendering, PDF/XLSX integrity and tenant authorization require staging tests.

@@ -1,0 +1,342 @@
+<script>
+/* Stage 4 — Transaksi Pembelian (Faktur Pembelian Multi-Item).
+ * Modul ini mempertahankan API, global state, DOM ID, dan inline handlers asli.
+ * Rencana Pembelian dan Pesanan Pembelian tetap berada di core karena merupakan fitur terpisah.
+ */
+function renderRencana(){
+ $('view').innerHTML=`<div class="card"><h3>Tambah Rencana Pembelian</h3><div class="form-grid"><div><label>Tanggal</label><input id="rTanggal" type="date" value="${dateInput()}"></div><div><label>Produk</label>${commonProductSelect('rProduk')}</div><div><label>Supplier</label>${commonSupplierSelect('rSupplier')}</div><div><label>Kuantitas Rencana</label><input id="rQty" type="number" min="1"></div><div><label>Sisa Stok Saat Ini</label><input id="rSisa" type="number" value="0" readonly></div><div><label>Harga Beli</label><input id="rHarga" type="number" value="0"></div><div class="full"><div class="muted">Sisa stok dihitung otomatis dari stok aktual pada Daftar Produk.</div></div><div class="full">${formButton('Simpan Rencana','saveRencana()')}</div></div></div><div id="rencanaFilter"></div><div class="section" id="rencanaList"></div>`;
+ $('rProduk').addEventListener('change',syncRencanaProduct);$('rSupplier').disabled=false;
+ $('rencanaFilter').innerHTML=txFilterBar('rencana');loadTx('plan','rencanaList',['Tanggal','ProdukID','SupplierID','Qty','SisaStok','HargaBeli','Status'],'rencana');
+}
+async function syncRencanaProduct(){const p=DATA.master.produk.find(x=>x.ID===$('rProduk').value);if(!p){$('rSisa').value=0;return}try{const a=await call('getProductSearch',TOKEN,p.KodeProduk||p.NamaProduk);const x=a.find(z=>z.ID===p.ID)||a[0];$('rSisa').value=x?Number(x.Stok||0):0}catch(e){$('rSisa').value=0;customAlert(e.message)}}
+async function saveRencana(){
+ const btn=document.querySelector('#view button[onclick="saveRencana()"]');
+ if(btn){btn.disabled=true;btn.dataset.oldText=btn.textContent;btn.textContent='MENYIMPAN...';}
+ try{
+  const r=await call('savePurchasePlan',TOKEN,{Tanggal:$('rTanggal').value,ProdukID:$('rProduk').value,SupplierID:$('rSupplier').value,Qty:$('rQty').value,HargaBeli:$('rHarga').value});
+  delete TX_CACHE.plan;
+  await renderTxList('rencana');
+  if($('rProduk'))$('rProduk').value='';
+  if($('rSupplier'))$('rSupplier').value='';
+  if($('rQty'))$('rQty').value='';
+  if($('rSisa'))$('rSisa').value='0';
+  if($('rHarga'))$('rHarga').value='0';
+  showToast('Rencana tersimpan dan tabel telah diperbarui. Sisa stok: '+r.sisaStok);
+ }catch(e){customAlert('Gagal menyimpan rencana: '+(e.message||e));}
+ finally{if(btn){btn.disabled=false;btn.textContent=btn.dataset.oldText||'Simpan Rencana';}}
+}
+
+let PO_PLAN_OPTIONS=[];
+let PO_SELECTED=new Set();
+async function renderPesananPembelian(){
+ $('view').innerHTML=`<div class="card">
+   <div class="po-tabs" role="tablist" aria-label="Navigasi Pesanan Pembelian">
+     <button id="poTabCreate" class="po-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="poCreateTab" onclick="switchPOTab('create')">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+       <span>Buat Pesanan</span>
+     </button>
+     <button id="poTabHistory" class="po-tab" type="button" role="tab" aria-selected="false" aria-controls="poHistoryTab" onclick="switchPOTab('history')">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+       <span>Riwayat Pesanan</span>
+     </button>
+   </div>
+   <div id="poCreateTab">
+     <div class="toolbar" style="align-items:center">
+       <div><h3 style="margin:0">Pembuatan Pesanan Pembelian</h3><div class="muted">Pilih produk dari Rencana Pembelian, atau buat pesanan langsung melalui kolom Aksi. Sistem mengelompokkan produk terpilih berdasarkan supplier.</div></div>
+     </div>
+     <div class="card" style="padding:14px;margin-top:14px;margin-bottom:12px">
+       <div class="toolbar po-plan-filter-row" style="align-items:end;gap:10px;flex-wrap:nowrap">
+         <div style="min-width:220px;flex:2"><label>Cari Produk / Kode</label><input id="poPlanSearch" placeholder="Nama produk, kode, supplier..." oninput="debounceTask('po-plan-filter',applyPOPlanFilters,300)"></div>
+         <div style="min-width:145px;flex:1"><label>Dari Tanggal</label><input id="poPlanFrom" type="date" onchange="debounceTask('po-plan-filter',applyPOPlanFilters,120)"></div>
+         <div style="min-width:145px;flex:1"><label>Sampai Tanggal</label><input id="poPlanTo" type="date" onchange="debounceTask('po-plan-filter',applyPOPlanFilters,120)"></div>
+         <div style="display:flex;align-items:end;gap:8px;flex:0 0 auto"><button class="btn primary" onclick="applyPOPlanFilters()" title="Terapkan Filter" aria-label="Terapkan Filter" type="button">🔍</button><button class="btn" onclick="resetPOPlanFilters()" title="Reset" aria-label="Reset" type="button">↺</button></div>
+       </div>
+     </div>
+     <div id="poPlanCount" class="muted" style="margin-bottom:8px"></div>
+     <div id="poPlanList" style="margin-top:14px"><div class="muted">Memuat Rencana Pembelian...</div></div>
+   </div>
+   <div id="poHistoryTab" class="hidden">
+     <div class="toolbar" style="align-items:center;margin-bottom:12px"><div><h3 style="margin:0">Riwayat Pesanan Pembelian</h3><div class="muted">Daftar seluruh pesanan pembelian dalam bentuk tabel.</div></div></div>
+     <div class="card" style="padding:14px;margin-bottom:14px;overflow-x:auto">
+       <div class="po-history-filter-row">
+         <div style="flex:2;min-width:230px"><label>Cari Pesanan / Supplier / Produk</label><input id="poHistSearch" placeholder="Nomor pesanan, supplier, produk..." oninput="debounceTask('po-history-filter',applyPOHistoryFilters,300)"></div>
+         <div style="flex:1;min-width:135px"><label>Status</label><select id="poHistStatus" onchange="debounceTask('po-history-filter',applyPOHistoryFilters,120)"><option value="">Semua Status</option><option value="DIPESAN">DIPESAN</option><option value="SELESAI">SELESAI</option><option value="POSTED">Posted (Masuk Stok)</option><option value="DIBATALKAN">DIBATALKAN</option></select></div>
+         <div style="flex:1;min-width:135px"><label>Dari Tanggal</label><input id="poHistFrom" type="date" onchange="debounceTask('po-history-filter',applyPOHistoryFilters,120)"></div>
+         <div style="flex:1;min-width:135px"><label>Sampai Tanggal</label><input id="poHistTo" type="date" onchange="debounceTask('po-history-filter',applyPOHistoryFilters,120)"></div>
+         <div style="display:flex;align-items:end;gap:8px;flex:0 0 auto"><button class="btn primary" onclick="applyPOHistoryFilters()" title="Terapkan Filter" aria-label="Terapkan Filter" type="button">🔍</button><button class="btn" onclick="resetPOHistoryFilters()" title="Reset" aria-label="Reset" type="button">↺</button></div>
+       </div>
+     </div>
+     <div id="poHistoryCount" class="muted" style="margin-bottom:8px"></div>
+     <div id="poHistory" style="margin-top:14px"><div class="muted">Memuat...</div></div>
+   </div>
+ </div>`;
+ PO_SELECTED=new Set();
+ switchPOTab('create');
+ try{PO_PLAN_OPTIONS=await call('getPurchasePlanOptions',TOKEN);renderPOPlans();}catch(e){$('poPlanList').innerHTML='<div class="error">Gagal memuat rencana: '+esc(e.message||e)+'</div>';}
+ try{const a=await call('getPurchaseOrderOptions',TOKEN);renderPOHistory(a||[]);}catch(e){$('poHistory').innerHTML='<div class="error">Gagal memuat pesanan: '+esc(e.message||e)+'</div>';}
+}
+function switchPOTab(tab){
+ const create=tab==='create';
+ $('poCreateTab')?.classList.toggle('hidden',!create);
+ $('poHistoryTab')?.classList.toggle('hidden',create);
+ const createBtn=$('poTabCreate'),historyBtn=$('poTabHistory');
+ createBtn?.classList.toggle('is-active',create);
+ historyBtn?.classList.toggle('is-active',!create);
+ createBtn?.setAttribute('aria-selected',create?'true':'false');
+ historyBtn?.setAttribute('aria-selected',create?'false':'true');
+}
+function renderPOPlans(){
+ applyPOPlanFilters();
+}
+function resetPOPlanFilters(){
+ ['poPlanSearch','poPlanFrom','poPlanTo'].forEach(id=>{if($(id))$(id).value='';});
+ applyPOPlanFilters();
+}
+let PO_PLAN_GROUPS=[];
+function applyPOPlanFilters(){
+ const q=String($('poPlanSearch')?.value||'').trim().toLowerCase();
+ const from=$('poPlanFrom')?.value||'',to=$('poPlanTo')?.value||'';
+ const rows=PO_PLAN_OPTIONS.filter(x=>{
+   const hay=[x.Tanggal,x.KodeProduk,x.NamaProduk,x.SupplierNama,x.Status].join(' ').toLowerCase();
+   const date=normalizePODate_(x.Tanggal);
+   if(q&&!hay.includes(q))return false;
+   if(from&&date&&date<from)return false;
+   if(to&&date&&date>to)return false;
+   return true;
+ });
+ const groups=new Map();
+ rows.forEach(x=>{
+   const key=normalizePODate_(x.Tanggal)+'|'+String(x.SupplierID||'');
+   if(!groups.has(key))groups.set(key,{Tanggal:x.Tanggal,DateKey:normalizePODate_(x.Tanggal),SupplierID:String(x.SupplierID||''),SupplierNama:x.SupplierNama||'',items:[]});
+   groups.get(key).items.push(x);
+ });
+ PO_PLAN_GROUPS=Array.from(groups.values()).sort((a,b)=>b.DateKey.localeCompare(a.DateKey)||String(a.SupplierNama).localeCompare(String(b.SupplierNama)));
+ const count=$('poPlanCount');if(count)count.textContent=`Menampilkan ${PO_PLAN_GROUPS.length} kelompok pesanan (${rows.length} produk) dari ${PO_PLAN_OPTIONS.length} rencana pembelian.`;
+ const html=PO_PLAN_GROUPS.length?`<div class="table-wrap"><table class="table"><thead><tr><th><input type="checkbox" title="Pilih semua hasil filter" onchange="toggleAllPOPlans(this.checked)"></th><th>Tanggal</th><th>Supplier</th><th>Jumlah Produk</th><th>Rincian Produk</th><th>Total Qty</th><th>Total Pembelian</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${PO_PLAN_GROUPS.map((g,idx)=>{
+   const ids=g.items.map(x=>String(x.planID||''));
+   const allSelected=ids.length>0&&ids.every(id=>PO_SELECTED.has(id));
+   const editable=g.items.every(x=>String(x.Status||'RENCANA').toUpperCase()==='RENCANA');
+   const statuses=[...new Set(g.items.map(x=>String(x.Status||'RENCANA').toUpperCase()))];
+   const st=statuses.length===1?statuses[0]:'CAMPURAN';
+   const totalQty=g.items.reduce((n,x)=>n+Number(x.QtyRencana||0),0);
+   const totalPembelian=g.items.reduce((n,x)=>n+(Number(x.QtyRencana||0)*Number(x.HargaBeli||0)),0);
+   const names=g.items.slice(0,2).map(x=>esc(x.NamaProduk||x.KodeProduk||'Produk')).join(', ')+(g.items.length>2?`, +${g.items.length-2} lainnya`:'');
+   const detailBtn=`<button class="btn sm" onclick="showPOPlanGroup(${idx},false)" title="Detail" aria-label="Detail" type="button">🔎</button> `;
+   return `<tr><td><input type="checkbox" class="po-group-check" data-group="${idx}" ${allSelected?'checked':''} ${editable?'':'disabled'} onchange="togglePOPlanGroup(${idx},this.checked)"></td><td>${esc(formatTableDate(g.Tanggal))}</td><td>${esc(g.SupplierNama||'')}</td><td>${g.items.length} produk</td><td>${names||'—'}</td><td>${totalQty}</td><td><b>${money(totalPembelian)}</b></td><td><span class="badge ${st==='RENCANA'?'red':st==='DIPESAN'?'yellow':st==='DIBATALKAN'?'red':st==='CAMPURAN'?'yellow':'green'}">${esc(st)}</span></td><td>${editable?`<div class="toolbar" style="gap:5px;flex-wrap:nowrap">${detailBtn} <button class="btn sm danger" onclick="deletePOPlanGroup(${idx})" title="Hapus" aria-label="Hapus" type="button">🗑️</button> <button class="btn sm primary" onclick="buatPesananPOGroup(${idx})">Buat Pesanan</button></div>`:detailBtn||'—'}</td></tr>`;
+ }).join('')}</tbody></table></div>`:'<div class="muted">Tidak ada rencana pembelian yang sesuai dengan filter.</div>';
+ $('poPlanList').innerHTML=html;
+ enhanceDataTable('poPlanList','poCreate');
+}
+function togglePOPlanGroup(index,checked){
+ const g=PO_PLAN_GROUPS[index];if(!g)return;
+ g.items.forEach(x=>{const id=String(x.planID||'');if(checked)PO_SELECTED.add(id);else PO_SELECTED.delete(id);});
+}
+function showPOPlanGroup(index,editMode=false){
+ const g=PO_PLAN_GROUPS[index];if(!g)return;
+ const rows=g.items.map(x=>{
+   const editable=String(x.Status||'RENCANA').toUpperCase()==='RENCANA';
+   return `<tr data-plan-id="${esc(x.planID||'')}"><td>${esc(x.KodeProduk||'')}</td><td>${esc(x.NamaProduk||'')}</td><td>${editable?`<input type="number" min="1" class="po-detail-qty" value="${Number(x.QtyRencana||0)}" style="max-width:100px">`:Number(x.QtyRencana||0)}</td><td>${Number(x.SisaStok||0)}</td><td>${money(x.HargaBeli||0)}</td><td><span class="badge ${String(x.Status||'RENCANA').toUpperCase()==='RENCANA'?'red':String(x.Status||'').toUpperCase()==='DIPESAN'?'yellow':'green'}">${esc(x.Status||'RENCANA')}</span></td><td>${editable?`<button class="btn sm danger" onclick="removePOPlanDetailRow(this)" title="Hapus" aria-label="Hapus" type="button">🗑️</button>`:'—'}</td></tr>`;
+ }).join('');
+ openModal('Detail Rencana Pembelian',`<div class="muted" style="margin-bottom:12px">Tanggal: <b>${esc(formatTableDate(g.Tanggal))}</b> &nbsp; | &nbsp; Supplier: <b>${esc(g.SupplierNama||'')}</b> &nbsp; | &nbsp; ${g.items.length} produk</div><div class="table-wrap"><table class="table"><thead><tr><th>Kode</th><th>Produk</th><th>Qty Rencana</th><th>Sisa Stok</th><th>Harga Beli</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows}</tbody></table></div><div class="toolbar" style="justify-content:flex-end;margin-top:14px;gap:8px"><button class="btn" onclick="savePOPlanDetailChanges(${index},false)" title="Simpan Perubahan" aria-label="Simpan Perubahan" type="button">💾</button><button class="btn primary" onclick="savePOPlanDetailChanges(${index},true)">Buat Pesanan</button></div>`);
+}
+function removePOPlanDetailRow(btn){const tr=btn.closest('tr');if(tr){tr.dataset.deleted='1';tr.style.display='none';}}
+async function savePOPlanDetailChanges(index,createAfter=false){
+ const g=PO_PLAN_GROUPS[index];if(!g)return;
+ const trs=[...$('modalBody').querySelectorAll('tbody tr[data-plan-id]')];
+ try{
+  for(const tr of trs){
+   const id=tr.dataset.planId;if(!id)continue;
+   if(tr.dataset.deleted==='1'){await call('deletePurchasePlan',TOKEN,id);PO_SELECTED.delete(String(id));continue;}
+   const inp=tr.querySelector('.po-detail-qty');if(!inp)continue;
+   const qty=Number(inp.value||0);if(qty<=0)throw new Error('Qty produk harus lebih dari 0.');
+   const item=g.items.find(x=>String(x.planID)===String(id));
+   if(item&&qty!==Number(item.QtyRencana||0))await call('updatePurchasePlanQty',TOKEN,id,qty);
+  }
+  PO_PLAN_OPTIONS=await call('getPurchasePlanOptions',TOKEN);closeModal();renderPOPlans();showToast('Perubahan rencana pembelian berhasil disimpan.');if(createAfter){const updatedGroup=PO_PLAN_GROUPS[index];if(updatedGroup)await buatPesananPOGroup(index);}
+ }catch(e){customAlert('Gagal menyimpan perubahan: '+(e.message||e));}
+}
+async function deletePOPlanGroup(index){
+ const g=PO_PLAN_GROUPS[index];if(!g)return;
+ if(!await customConfirm(`Hapus ${g.items.length} rencana pembelian untuk supplier ${g.SupplierNama} tanggal ${g.Tanggal}? Data yang dihapus tidak dapat dikembalikan.`))return;
+ try{
+   for(const x of g.items){await call('deletePurchasePlan',TOKEN,String(x.planID||''));PO_SELECTED.delete(String(x.planID||''));}
+   PO_PLAN_OPTIONS=await call('getPurchasePlanOptions',TOKEN);renderPOPlans();showToast('Kelompok rencana pembelian berhasil dihapus.');
+ }catch(e){customAlert('Gagal menghapus kelompok rencana: '+(e.message||e));}
+}
+async function buatPesananPOGroup(index){
+ const g=PO_PLAN_GROUPS[index];if(!g)return;
+ const ids=g.items.filter(x=>String(x.Status||'RENCANA').toUpperCase()==='RENCANA').map(x=>String(x.planID||''));
+ if(!ids.length)return customAlert('Kelompok ini tidak memiliki rencana berstatus RENCANA.');
+ openModal('Buat Pesanan Pembelian',`<div class="form-grid"><div class="full"><label>No. Surat Pesanan</label><input id="poCustomNo" placeholder="Masukkan nomor surat pesanan" maxlength="80" required></div><div class="full muted">Supplier: <b>${esc(g.SupplierNama)}</b> · ${ids.length} produk · Tanggal ${esc(g.Tanggal)}</div><div class="full toolbar" style="justify-content:flex-end"><button class="btn" onclick="closeModal()" title="Batal" aria-label="Batal" type="button">✖️</button><button class="btn primary" onclick="submitPOGroupOrder(${index})">Buat Pesanan</button></div></div>`);
+}
+async function submitPOGroupOrder(index){
+ const g=PO_PLAN_GROUPS[index];if(!g)return;
+ const no=String($('poCustomNo')?.value||'').trim();
+ const ids=g.items.filter(x=>String(x.Status||'RENCANA').toUpperCase()==='RENCANA').map(x=>String(x.planID||''));
+ try{await call('createPurchaseOrders',TOKEN,ids,no);closeModal();PO_SELECTED=new Set();showToast('Pesanan '+no+' berhasil dibuat.');void refreshSidebarBadges();await renderPesananPembelian();}
+ catch(e){customAlert('Gagal membuat pesanan: '+(e.message||e));}
+}
+function toggleAllPOPlans(checked){
+ PO_PLAN_GROUPS.forEach((g,idx)=>{if(g.items.every(x=>String(x.Status||'RENCANA').toUpperCase()==='RENCANA'))togglePOPlanGroup(idx,checked);});
+ document.querySelectorAll('#poPlanList .po-group-check:not(:disabled)').forEach(cb=>{cb.checked=checked;});
+}
+
+async function savePurchasePlanQty(planID){
+  const qty=Number($('poEditQty').value||0);
+  if(qty<=0)return customAlert('Jumlah produk harus lebih dari 0.');
+  try{
+    await call('updatePurchasePlanQty',TOKEN,planID,qty);
+    closeModal();
+    PO_PLAN_OPTIONS=await call('getPurchasePlanOptions',TOKEN);
+    renderPOPlans();
+    showToast('Jumlah produk yang dipesan berhasil diperbarui.');
+  }catch(e){customAlert('Gagal mengubah jumlah produk: '+(e.message||e));}
+}
+async function deletePurchasePlanUI(planID){
+  if(!await customConfirm('Hapus rencana pembelian ini? Data yang dihapus tidak dapat dikembalikan.'))return;
+  try{
+    await call('deletePurchasePlan',TOKEN,planID);
+    PO_SELECTED.delete(String(planID));
+    PO_PLAN_OPTIONS=await call('getPurchasePlanOptions',TOKEN);
+    renderPOPlans();
+    showToast('Rencana pembelian berhasil dihapus.');
+  }catch(e){customAlert('Gagal menghapus rencana pembelian: '+(e.message||e));}
+}
+
+async function buatPesananPembelian(planID){
+ if(planID){
+  const plan=PO_PLAN_OPTIONS.find(x=>String(x.planID)===String(planID));
+  if(!plan)return customAlert('Rencana pembelian tidak ditemukan.');
+  if(String(plan.Status||'RENCANA').toUpperCase()!=='RENCANA')return customAlert('Hanya rencana berstatus RENCANA yang dapat dibuat menjadi pesanan.');
+  PO_SELECTED=new Set([String(planID)]);
+ }
+ if(!PO_SELECTED.size)return customAlert('Pilih minimal satu produk yang akan dipesan.');
+ openModal('Buat Pesanan Pembelian',`<div class="form-grid"><div class="full"><label>No. Surat Pesanan</label><input id="poCustomNo" placeholder="Masukkan nomor surat pesanan" maxlength="80" required></div><div class="full toolbar" style="justify-content:flex-end"><button class="btn" onclick="closeModal()" title="Batal" aria-label="Batal" type="button">✖️</button><button class="btn primary" onclick="submitSelectedPurchaseOrder()">Buat Pesanan</button></div></div>`);
+}
+async function submitSelectedPurchaseOrder(){
+ const no=String($('poCustomNo')?.value||'').trim();
+ const ids=Array.from(PO_SELECTED);if(!ids.length)return customAlert('Pilih minimal satu produk.');
+ try{await call('createPurchaseOrders',TOKEN,ids,no);closeModal();PO_SELECTED=new Set();showToast('Pesanan '+no+' berhasil dibuat.');void refreshSidebarBadges();await renderPesananPembelian();}
+ catch(e){customAlert('Gagal membuat Pesanan Pembelian: '+(e.message||e));}
+}
+let PO_HISTORY_ROWS=[];
+function renderPOHistory(rows){
+ PO_HISTORY_ROWS=Array.isArray(rows)?rows:[];
+ applyPOHistoryFilters();
+}
+function resetPOHistoryFilters(){
+ if($('poHistSearch'))$('poHistSearch').value='';
+ if($('poHistFrom'))$('poHistFrom').value='';
+ if($('poHistTo'))$('poHistTo').value='';
+ if($('poHistStatus'))$('poHistStatus').value='';
+ applyPOHistoryFilters();
+}
+function applyPOHistoryFilters(){
+ const q=String($('poHistSearch')?.value||'').trim().toLowerCase();
+ const from=$('poHistFrom')?.value||'',to=$('poHistTo')?.value||'';
+ const status=String($('poHistStatus')?.value||'').toUpperCase();
+ const groups={};
+ PO_HISTORY_ROWS.forEach(x=>{
+   const date=normalizePODate_(x.Tanggal);
+   const text=[x.NoPesanan,x.SupplierNama,x.KodeProduk,x.NamaProduk,x.Status].join(' ').toLowerCase();
+   if(q&&!text.includes(q))return;
+   if(from&&date&&date<from)return;
+   if(to&&date&&date>to)return;
+   const rowStatus=String(x.Status||'').trim().toUpperCase();
+   const normalizedStatus=(rowStatus==='TERFAKTUR'||rowStatus==='POSTED (MASUK STOK)')?'POSTED':rowStatus;
+   if(status&&normalizedStatus!==status)return;
+   const key=String(x.NoPesanan||'');
+   (groups[key]||(groups[key]={NoPesanan:x.NoPesanan,Tanggal:x.Tanggal,SupplierNama:x.SupplierNama,Status:x.Status,items:[]})).items.push(x);
+ });
+ const list=Object.values(groups).sort((a,b)=>normalizePODate_(b.Tanggal).localeCompare(normalizePODate_(a.Tanggal)));
+ const count=$('poHistoryCount');if(count)count.textContent=`Menampilkan ${list.length} pesanan dari ${new Set(PO_HISTORY_ROWS.map(x=>String(x.NoPesanan||''))).size} pesanan.`;
+ $('poHistory').innerHTML=list.length?table(['Tanggal','No. Pesanan','Supplier','Jumlah Item','Total Pembelian','Aksi','Status'],list.map(g=>{
+   const total=g.items.reduce((sum,x)=>sum+Number(x.Qty||0)*Number(x.HargaBeli||0),0);
+   const rawStatus=String(g.Status||'DIPESAN').trim().toUpperCase();
+   const statusText=esc((rawStatus==='POSTED'||rawStatus==='TERFAKTUR'||rawStatus==='POSTED (MASUK STOK)')?'Posted (Masuk Stok)':rawStatus);
+   const orderNo=String(g.NoPesanan||'').replace(/'/g,"\\'");
+   const status=String(g.Status||'DIPESAN').trim().toUpperCase();
+   const normalizedStatus=(status==='TERFAKTUR'||status==='POSTED (MASUK STOK)')?'POSTED':status;
+   const badgeClass=(normalizedStatus==='SELESAI'||normalizedStatus==='POSTED')?'green':normalizedStatus==='DIBATALKAN'?'red':'yellow';
+   const cancelButton=status==='DIPESAN'?` <button class="btn sm danger" onclick="batalkanPesananPembelian('${orderNo}')" title="Batal" aria-label="Batal" type="button">✖️</button>`:'';
+   const printButton=status==='DIBATALKAN'?'':` <button class="btn sm primary" onclick="cetakSuratPesanan('${orderNo}')" title="Cetak Surat Pesanan" aria-label="Cetak Surat Pesanan" type="button">🖨️</button>`;
+   return `<tr><td>${esc(formatTableDate(g.Tanggal))}</td><td>${esc(g.NoPesanan||'')}</td><td>${esc(g.SupplierNama||'')}</td><td>${g.items.length}</td><td>${money(total)}</td><td><button class="btn sm" onclick="togglePOHistoryDetails('${orderNo}')" title="Detail" aria-label="Detail" type="button">🔎</button>${printButton}${cancelButton}</td><td><span class="badge ${badgeClass}">${statusText}</span></td></tr>`;
+ }).join('')):'<div class="muted">Tidak ada pesanan yang sesuai dengan filter.</div>';
+ const normalizeOrderStatus=status=>{const v=String(status||'DIPESAN').trim().toUpperCase();if(['POSTED','TERFAKTUR','POSTED (MASUK STOK)'].includes(v))return 'POSTED';if(v==='SELESAI')return 'SELESAI';if(['RENCANA','DIPESAN'].includes(v))return 'RENCANA';return v;};
+ const activeOrderGroups=list.filter(g=>normalizeOrderStatus(g.Status)!=='DIBATALKAN');
+ const activeOrderItems=activeOrderGroups.flatMap(g=>g.items||[]);
+ const orderProductCount=new Set(activeOrderItems.map(x=>String(x.ProdukID||x.KodeProduk||x.NamaProduk||'')).filter(Boolean)).size;
+ const orderTotal=activeOrderItems.reduce((sum,x)=>sum+Number(x.Qty||0)*Number(x.HargaBeli||0),0);
+ const orderPlanCount=activeOrderGroups.filter(g=>normalizeOrderStatus(g.Status)==='RENCANA').length;
+ const orderCompleteCount=activeOrderGroups.filter(g=>normalizeOrderStatus(g.Status)==='SELESAI').length;
+ const orderPostedCount=activeOrderGroups.filter(g=>normalizeOrderStatus(g.Status)==='POSTED').length;
+ const poFrom=$('poHistFrom')?.value||'',poTo=$('poHistTo')?.value||'';
+ const poPeriod=formatSummaryPeriod(poFrom,poTo);
+ $('poHistory').insertAdjacentHTML('beforeend',`<div class="purchase-summary-bar has-order-status" role="group" aria-label="Ringkasan riwayat pesanan"><div class="purchase-summary-item period"><span>Periode</span><strong>${esc(poPeriod)}</strong></div><div class="purchase-summary-item"><span>Total Pembelian</span><strong>${money(orderTotal)}</strong></div><div class="purchase-summary-item"><span>Jumlah Transaksi</span><strong>${activeOrderGroups.length.toLocaleString('id-ID')}</strong></div><div class="purchase-summary-item"><span>Jumlah Produk</span><strong>${orderProductCount.toLocaleString('id-ID')}</strong></div><div class="purchase-summary-item"><span>Pesanan Rencana</span><strong>${orderPlanCount.toLocaleString('id-ID')}</strong></div><div class="purchase-summary-item"><span>Pesanan Selesai</span><strong>${orderCompleteCount.toLocaleString('id-ID')}</strong></div><div class="purchase-summary-item"><span>Pesanan Posted</span><strong>${orderPostedCount.toLocaleString('id-ID')}</strong></div></div>`);
+ enhanceDataTable('poHistory','poHistory',false);
+}
+async function batalkanPesananPembelian(noPesanan){
+ const no=String(noPesanan||'');
+ if(!no)return customAlert('Nomor pesanan tidak valid.');
+ if(!await customConfirm('Batalkan pesanan '+no+'? Status akan menjadi DIBATALKAN dan pesanan tidak dapat dicetak.'))return;
+ try{
+   await call('setPurchaseOrderStatus',TOKEN,no,'DIBATALKAN');
+   void refreshSidebarBadges();
+   const [rows,plans]=await Promise.all([
+     call('getPurchaseOrderOptions',TOKEN),
+     call('getPurchasePlanOptions',TOKEN)
+   ]);
+   PO_PLAN_OPTIONS=plans||[];
+   PO_SELECTED.clear();
+   renderPOPlans();
+   renderPOHistory(rows||[]);
+   showToast('Pesanan '+no+' dibatalkan. Produk dikembalikan ke Rencana Pembelian dengan status RENCANA.');
+ }catch(e){customAlert('Gagal membatalkan pesanan: '+(e.message||e));}
+}
+
+function normalizePODate_(value){
+ if(!value)return '';
+ const s=String(value);
+ if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);
+ const d=new Date(s);if(!isNaN(d.getTime()))return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+ const m=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+ return '';
+}
+function togglePOHistoryDetails(no){
+ const key=String(no||''),items=PO_HISTORY_ROWS.filter(x=>String(x.NoPesanan||'')===key);
+ if(!items.length)return customAlert('Detail pesanan tidak ditemukan.');
+ const rows=items.map(x=>`<tr><td>${esc(x.KodeProduk||'')}</td><td>${esc(x.NamaProduk||'')}</td><td>${Number(x.Qty||0)}</td><td>${money(x.HargaBeli)}</td><td>${money(Number(x.Qty||0)*Number(x.HargaBeli||0))}</td></tr>`).join('');
+ openModal('Detail Pesanan Pembelian · '+esc(key),table(['Kode','Produk','Qty','Harga Beli','Subtotal'],rows));
+}
+
+
+/* Transaksi Pembelian feature module moved to js_purchase.html (Stage 4). */
+
+
+
+let PURCHASE_PLAN_OPTIONS=[];
+let PURCHASE_ORDER_OPTIONS=[];
+async function renderPembelian(){
+ $('view').innerHTML=`<div class="card"><h3>Faktur Pembelian Multi-Item</h3><div class="form-grid"><div><label>Tanggal</label><input id="bTanggal" type="date" value="${dateInput()}"></div><div><label>No. Faktur</label><input id="bFaktur"></div><div><label>No. Surat Pesanan</label><select id="bNoPesanan"><option value="">Memuat riwayat pesanan...</option></select></div><div class="full"><label>Cari Produk / Barcode dari Surat Pesanan</label><select id="bProdukPlan" disabled><option value="">Pilih No. Surat Pesanan terlebih dahulu</option></select></div><div><label>Supplier dari Surat Pesanan</label><input id="bSupplierNama" readonly><input id="bSupplier" type="hidden"></div><div><label>No. Batch/Lot</label><input id="bBatch"></div><div><label>Kuantitas</label><input id="bQty" type="number" min="1" value="1"></div><div><label>Expired</label><input id="bExp" type="date"></div><div><label>Detail Lokasi Batch</label><input id="bLokasiDetail" placeholder="Contoh: Baris 2, Kotak B"></div><div><label>Harga Beli</label><input id="bHarga" type="number"></div><div class="full"><div id="bPlanInfo" class="muted"></div></div><div class="full">${formButton('+ Tambah Item','addPurchaseItem()')}</div></div><div id="purchaseCart"></div><br>${formButton('POSTING FAKTUR','savePembelianMulti()')}</div><div id="pembelianFilter"></div><div class="section" id="bList"></div>`;
+ $('pembelianFilter').innerHTML=txFilterBar('pembelian');loadTx('purchase','bList',['Tanggal','NoFaktur','ProdukID','SupplierID','NoBatch','Qty','Expired','HargaBeli','Total'],'pembelian');renderPurchaseCart();
+ try{const r=await Promise.all([call('getPurchaseInvoicePlanOptions',TOKEN),call('getPurchaseOrderOptions',TOKEN)]);PURCHASE_PLAN_OPTIONS=r[0]||[];PURCHASE_ORDER_OPTIONS=r[1]||[];fillPurchaseOrderSelect('bNoPesanan',PURCHASE_ORDER_OPTIONS,'syncPurchaseOrderForInvoice');}catch(e){$('bNoPesanan').innerHTML='<option value="">Gagal memuat riwayat pesanan</option>';customAlert(e.message)}
+}
+function fillPurchaseOrderSelect(id,rows,onChange){const el=$(id);if(!el)return;const grouped={};(rows||[]).forEach(x=>{if(!x.NoPesanan||String(x.Status||'').toUpperCase()!=='SELESAI')return;if(!grouped[x.NoPesanan])grouped[x.NoPesanan]={Tanggal:x.Tanggal};});const nums=Object.keys(grouped);el.innerHTML='<option value="">Pilih No. Surat Pesanan</option>'+nums.map(no=>{const x=grouped[no];return `<option value="${esc(no)}">${esc(no)} | ${esc(formatTableDate(x.Tanggal))}</option>`}).join('');el.onchange=window[onChange];if(!nums.length)el.innerHTML='<option value="">Belum ada Riwayat Pesanan Pembelian</option>';}
+function syncPurchaseOrderForInvoice(){const no=$('bNoPesanan').value;const rows=PURCHASE_ORDER_OPTIONS.filter(x=>String(x.NoPesanan)===String(no));const first=rows[0];const select=$('bProdukPlan');if(!no||!first){select.innerHTML='<option value="">Pilih No. Surat Pesanan terlebih dahulu</option>';select.disabled=true;$('bSupplier').value='';$('bSupplierNama').value='';window._purchasePlan=null;return;}select.disabled=false;$('bSupplier').value=first.SupplierID;$('bSupplierNama').value=first.SupplierNama;select.innerHTML='<option value="">Pilih Produk / Barcode</option>'+rows.map(x=>`<option value="${esc(x.PlanID||x.ID)}">${esc(x.KodeProduk)} - ${esc(x.NamaProduk)} | Qty Pesan: ${x.Qty} | Harga: ${money(x.HargaBeli)}</option>`).join('');select.onchange=syncPurchasePlan;window._selectedPurchaseOrder=no;}
+function syncPurchasePlan(){const id=$('bProdukPlan').value;const p=PURCHASE_ORDER_OPTIONS.find(x=>String(x.PlanID||x.ID)===String(id)&&String(x.NoPesanan)==String($('bNoPesanan').value));window._purchasePlan=p||null;if(!p){$('bHarga').value='';$('bPlanInfo').textContent='';return}$('bSupplier').value=p.SupplierID;$('bSupplierNama').value=p.SupplierNama;$('bHarga').value=p.HargaBeli||'';$('bPlanInfo').textContent=`Surat Pesanan ${p.NoPesanan} | Qty pesanan ${p.Qty} | ${p.Tanggal}`}
+let PURCHASE_CART=[];
+function addPurchaseItem(){const p=window._purchasePlan;if(!p)return customAlert('Pilih produk dari Rencana Pembelian.');const x={ProdukID:p.ProdukID,NamaProduk:p.NamaProduk,SupplierID:p.SupplierID,SupplierNama:p.SupplierNama,NoPesanan:p.NoPesanan,NoBatch:$('bBatch').value,Qty:Number($('bQty').value),Expired:$('bExp').value,LokasiDetail:$('bLokasiDetail')?.value||'',HargaBeli:Number($('bHarga').value),SatuanID:p.SatuanID};if(!x.NoBatch||x.Qty<=0||!x.Expired||!String(x.LokasiDetail).trim())return customAlert('Batch, qty, expired dan detail lokasi penyimpanan wajib diisi (contoh: Baris 2).');PURCHASE_CART.push(x);window._purchasePlan=null;$('bProdukPlan').value='';$('bBatch').value='';$('bQty').value=1;$('bExp').value='';if($('bLokasiDetail'))$('bLokasiDetail').value='';$('bHarga').value='';$('bPlanInfo').textContent='';renderPurchaseCart()}
+function renderPurchaseCart(){$('purchaseCart').innerHTML=table(['Produk','Supplier','Batch','Qty','Expired','Lokasi Batch','Harga Beli','Total','Aksi'],PURCHASE_CART.map((x,i)=>`<tr><td>${esc(x.NamaProduk)}</td><td>${esc(x.SupplierNama||'')}</td><td>${esc(x.NoBatch)}</td><td>${x.Qty}</td><td>${x.Expired}</td><td>${esc(x.LokasiDetail||'Belum ditentukan')}</td><td>${money(x.HargaBeli)}</td><td>${money(x.Qty*x.HargaBeli)}</td><td><button class="btn sm danger" onclick="PURCHASE_CART.splice(${i},1);renderPurchaseCart()" title="Hapus" aria-label="Hapus" type="button">🗑️</button></td></tr>`))}
+async function savePembelianMulti(){
+ if(!PURCHASE_CART.length)return customAlert('Tambahkan minimal satu item.');
+ try{
+  const payload={tanggal:$('bTanggal').value,noFaktur:$('bFaktur').value,noPesanan:$('bNoPesanan').value,items:PURCHASE_CART.map(x=>({...x}))};
+  const r=await call('savePurchase',TOKEN,payload);
+  applyOptimisticStockMutation_('purchase',r,payload);
+  PURCHASE_CART=[];delete TX_CACHE.purchase;
+  void reconcileMutationInBackground_(['purchase','stock']);
+  await renderPembelian();
+  showToast('Faktur '+r.noFaktur+' berhasil diposting'+(r.StatusLabel?' — Pesanan '+r.StatusLabel:'')+'.'+postIntegrityToastText_(r));
+ }catch(e){customAlert(e.message)}
+}
+</script>

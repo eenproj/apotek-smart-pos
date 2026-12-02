@@ -1,0 +1,233 @@
+<!-- Stage 9 — Audit Log, Retention & Audit Backup UI. -->
+<script>
+let AUDIT_LOG_CACHE=[];
+let AUDIT_LOG_ACTIVE_TAB='activity';
+function renderAuditLog(){
+ if(String(USER?.role||'').toUpperCase()!=='ADMIN'){
+   $('view').innerHTML='<div class="card"><h3>Audit Log</h3><div class="error">Halaman ini hanya tersedia untuk Admin.</div></div>';
+   return;
+ }
+ $('view').innerHTML=`<div class="card">
+   <div class="toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+     <div><h3 style="margin:0">🧾 Audit Log</h3><div class="muted" style="margin-top:5px">Pengelolaan riwayat aktivitas, masa penyimpanan, dan cadangan audit.</div></div>
+   </div>
+   <div class="audit-tabs" role="tablist" aria-label="Menu Audit Log">
+     <button type="button" id="auditTabActivity" class="audit-tab is-active" role="tab" aria-selected="true" aria-controls="auditActivityPanel" onclick="switchAuditLogTab('activity')">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15v-3m4 3V7m4 8v-5"/></svg>
+       <span>Aktivitas Log</span>
+     </button>
+     <button type="button" id="auditTabRetention" class="audit-tab" role="tab" aria-selected="false" aria-controls="auditRetentionPanel" onclick="switchAuditLogTab('retention')">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M3 12h3m12 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/><circle cx="12" cy="12" r="4"/></svg>
+       <span>Retensi &amp; Cadangan</span>
+     </button>
+   </div>
+   <section id="auditActivityPanel" role="tabpanel" style="padding-top:14px">
+     <div class="toolbar" style="display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap">
+       <button class="btn primary" type="button" onclick="loadAuditLog()">↻ Muat Ulang</button>
+     </div>
+     <div class="form-grid" style="margin-top:10px">
+       <div><label>Cari aktivitas</label><input id="auditSearch" type="search" placeholder="Cari pengguna, aksi, modul, detail..." oninput="filterAuditLog()"></div>
+       <div><label>Filter pengguna</label><select id="auditUser" onchange="filterAuditLog()"><option value="">Semua pengguna</option></select></div>
+       <div><label>Filter aksi</label><select id="auditAction" onchange="filterAuditLog()"><option value="">Semua aksi</option></select></div>
+       <div><label>Dari tanggal</label><input id="auditFrom" type="date" onchange="filterAuditLog()"></div>
+       <div><label>Sampai tanggal</label><input id="auditTo" type="date" onchange="filterAuditLog()"></div>
+     </div>
+     <div id="auditSummary" class="muted" style="margin:12px 0">Memuat aktivitas...</div>
+     <div id="auditTableHost" class="table-wrap"><div class="muted" style="padding:20px;text-align:center">Memuat aktivitas log...</div></div>
+   </section>
+   <section id="auditRetentionPanel" role="tabpanel" hidden style="padding-top:14px">
+     <div id="auditRetentionHost" class="muted" style="padding:14px 0">Memuat pengaturan penyimpanan...</div>
+   </section>
+ </div>
+ ${USER?.isLicenseOwner?`<div class="card" style="margin-top:14px">
+   <div class="toolbar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+     <div><h3 style="margin:0">Integritas Transaksi &amp; Rekonsiliasi</h3><div class="muted" style="margin-top:5px">Memeriksa transaksi yang proses penulisannya terhenti serta kecocokan referensi transaksi dan kartu stok.</div></div>
+     <button class="btn primary" type="button" onclick="runTransactionIntegrityCheck()">Periksa Integritas</button>
+   </div>
+   <div id="txIntegrityHost" class="muted" style="padding:14px 0">Pilih Periksa Integritas untuk menjalankan pemeriksaan.</div>
+ </div>`:''}`;
+ switchAuditLogTab(AUDIT_LOG_ACTIVE_TAB||'activity');
+ loadAuditLog();
+}
+function switchAuditLogTab(tab){
+ AUDIT_LOG_ACTIVE_TAB=tab==='retention'?'retention':'activity';
+ const activity=AUDIT_LOG_ACTIVE_TAB==='activity';
+ const a=$('auditActivityPanel'),r=$('auditRetentionPanel'),ab=$('auditTabActivity'),rb=$('auditTabRetention');
+ if(a)a.hidden=!activity;if(r)r.hidden=activity;
+ if(ab){ab.classList.toggle('is-active',activity);ab.setAttribute('aria-selected',String(activity));}
+ if(rb){rb.classList.toggle('is-active',!activity);rb.setAttribute('aria-selected',String(!activity));}
+ if(!activity)loadAuditLogRetentionSettings();
+}
+async function runTransactionIntegrityCheck(){
+ const host=$('txIntegrityHost');if(!host)return;
+ host.innerHTML='<div class="muted">Memeriksa seluruh transaksi PARTIAL/PREPARED secara bertahap...</div>';
+ try{
+  const all=[],pageSize=100;let offset=0,totalPartial=0,hasMore=true;
+  while(hasMore){
+   const r=await call('reconcileTransactionIntegrity',TOKEN,offset,pageSize);
+   if(!r||!Array.isArray(r.checks))throw new Error('Respons rekonsiliasi backend tidak valid.');
+   totalPartial=Number(r.totalPartial)||0;all.push(...r.checks);
+   offset+=Number(r.checked)||0;hasMore=!!r.hasMore;
+   host.innerHTML='<div class="muted">Sudah diperiksa '+all.length+' dari '+totalPartial+' transaksi bermasalah...</div>';
+   if(hasMore&&(!r.checked||r.checked<=0))throw new Error('Pagination rekonsiliasi tidak mengalami kemajuan.');
+  }
+  const issueCount=all.filter(x=>x.Temuan!=='Jumlah baris tersedia; verifikasi saldo batch tetap diperlukan.'||x.SelisihBatch?.length).length;
+  const display=all.slice(0,500);
+  host.innerHTML=`<div class="muted" style="margin-bottom:10px">${all.length} dari ${totalPartial} transaksi PARTIAL/PREPARED telah diperiksa pada seluruh halaman. ${issueCount} transaksi memerlukan perhatian. Pemeriksaan bersifat diagnostik dan tidak mengubah saldo otomatis.</div>${display.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Jenis</th><th>Referensi</th><th>Status</th><th>Baris Transaksi</th><th>Kartu Stok</th><th>Temuan</th></tr></thead><tbody>${display.map(x=>`<tr><td>${esc(x.Jenis)}</td><td>${esc(x.Referensi)}</td><td><span class="badge danger">${esc(x.Status)}</span></td><td>${Number(x.BarisTransaksi)||0}</td><td>${Number(x.BarisKartuStok)||0}</td><td>${esc(x.Temuan)}${x.SelisihBatch?.length?'<div class="muted">'+esc(JSON.stringify(x.SelisihBatch))+'</div>':''}</td></tr>`).join('')}</tbody></table></div>${all.length>display.length?`<div class="muted" style="margin-top:8px">Menampilkan 500 hasil pertama dari ${all.length}. Seluruh hasil tetap sudah diperiksa.</div>`:''}`:'<div class="success" style="padding:12px;border-radius:8px">Tidak ada transaksi PREPARED/PARTIAL yang tercatat pada jurnal.</div>'}<div class="muted" style="margin-top:10px">Pemeriksaan membandingkan arah mutasi masuk/keluar, bukan hanya nilai absolut. ${esc('Selisih tidak diperbaiki otomatis.')}</div>`;
+ }catch(e){host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}
+}
+async function loadAuditLog(){
+ const host=$('auditTableHost');if(!host)return;
+ host.innerHTML='<div class="muted" style="padding:20px;text-align:center">Memuat aktivitas log...</div>';
+ try{
+   const res=await call('getAuditLogs',TOKEN,5000);
+   AUDIT_LOG_CACHE=Array.isArray(res?.rows)?res.rows:[];
+   const action=$('auditAction'),selectedAction=action?.value||'';
+   const actions=[...new Set(AUDIT_LOG_CACHE.map(x=>String(x.Aksi||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'id'));
+   if(action){action.innerHTML='<option value="">Semua aksi</option>'+actions.map(a=>'<option value="'+esc(a)+'">'+esc(a)+'</option>').join('');action.value=actions.includes(selectedAction)?selectedAction:'';}
+   const user=$('auditUser'),selectedUser=user?.value||'';
+   const users=[...new Set(AUDIT_LOG_CACHE.map(x=>String(x.Username||x.Nama||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'id'));
+   if(user){user.innerHTML='<option value="">Semua pengguna</option>'+users.map(u=>'<option value="'+esc(u)+'">'+esc(u)+'</option>').join('');user.value=users.includes(selectedUser)?selectedUser:'';}
+   filterAuditLog();
+ }catch(e){
+   host.innerHTML='<div class="error" style="padding:16px">'+esc(e?.message||'Gagal memuat Audit Log')+'</div>';
+   const summary=$('auditSummary');if(summary)summary.textContent='Gagal memuat data.';
+ }
+}
+function filterAuditLog(){
+ const host=$('auditTableHost');if(!host)return;
+ const q=String($('auditSearch')?.value||'').toLocaleLowerCase('id-ID').trim();
+ const action=String($('auditAction')?.value||''),user=String($('auditUser')?.value||'');
+ const from=String($('auditFrom')?.value||''),to=String($('auditTo')?.value||'');
+ const filtered=AUDIT_LOG_CACHE.filter(x=>{
+   if(action&&String(x.Aksi||'')!==action)return false;
+   if(user&&String(x.Username||x.Nama||'')!==user)return false;
+   const raw=String(x.Waktu||'');
+   const iso=(raw.match(/\d{4}-\d{2}-\d{2}/)||[])[0]||'';
+   if(from&&iso&&iso<from)return false;if(to&&iso&&iso>to)return false;if((from||to)&&!iso)return false;
+   return !q||[x.Waktu,x.Username,x.Nama,x.Aksi,x.Modul,x.Detail].some(v=>String(v??'').toLocaleLowerCase('id-ID').includes(q));
+ });
+ const summary=$('auditSummary');
+ if(summary)summary.textContent='Menampilkan '+filtered.length+' dari '+AUDIT_LOG_CACHE.length+' aktivitas terbaru sesuai filter.';
+ const pagerState=TABLE_VIEW_STATE.auditLog||(TABLE_VIEW_STATE.auditLog={size:10,page:0,sort:-1,dir:1});pagerState.page=0;
+ const cell=v=>'<td>'+esc(v==null?'':String(v))+'</td>';
+ const body=filtered.length?filtered.map(x=>'<tr>'+cell(x.Waktu)+'<td>'+esc((x.Nama||x.Username||'-')+(x.Nama&&x.Username?' ('+x.Username+')':''))+(x.IsMaster?' <span style="display:inline-block;margin-left:5px;padding:1px 6px;border-radius:10px;background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700">Master</span>':'')+'</td>'+cell(x.Aksi)+cell(x.Modul)+cell(x.Detail)+'</tr>').join(''):'<tr><td colspan="5" class="muted" style="padding:22px;text-align:center">Tidak ada aktivitas yang cocok dengan filter.</td></tr>';
+ host.innerHTML='<table class="table"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Modul</th><th>Detail</th></tr></thead><tbody>'+body+'</tbody></table>';
+ enhanceDataTable('auditTableHost','auditLog');
+}
+let AUDIT_BACKUP_HISTORY_CACHE=[];
+let AUDIT_RETENTION_WARNING_DISMISSED=false;
+async function loadAuditLogRetentionSettings(){
+ const host=$('auditRetentionHost');if(!host)return;
+ host.innerHTML='<div class="muted">Memuat pengaturan retensi dan cadangan...</div>';
+ try{
+   const r=await call('getAuditLogRetentionSettings',TOKEN);
+   const labels={'3':'3 hari','7':'7 hari','30':'1 bulan','90':'3 bulan','180':'6 bulan','365':'1 tahun','1095':'3 tahun'};
+   const warning=Number(r.warningCount||0);
+   const warningHtml=warning&&!AUDIT_RETENTION_WARNING_DISMISSED?`<div class="audit-retention-warning" role="alert"><span>⚠</span><div><strong>PERINGATAN:</strong> ${warning.toLocaleString('id-ID')} baris Audit Log akan melewati batas penyimpanan dalam 3 hari ke depan dan akan dicadangkan secara otomatis. Silakan tinjau pengaturan retensi Anda.</div><button type="button" onclick="dismissAuditRetentionWarning()">Tutup ✕</button></div>`:'';
+   const options=[['3','3 hari'],['7','7 hari'],['30','1 bulan'],['90','3 bulan'],['180','6 bulan'],['365','1 tahun'],['1095','3 tahun']];
+   host.innerHTML=`
+   ${warningHtml}
+   <div class="audit-retention-layout">
+    <section class="audit-retention-panel">
+     <h3>Kebijakan Retensi Data</h3>
+     <p>Berapa lama data Audit Log disimpan di database utama sebelum diarsipkan:</p>
+     <div class="audit-retention-options">${options.map(([v,label])=>`<label><input type="radio" name="auditRetentionDays" value="${v}" ${Number(r.retentionDays)===Number(v)?'checked':''}> ${label}</label>`).join('')}</div>
+     <button class="btn primary" type="button" onclick="saveAuditRetentionSetting()">Simpan Kebijakan</button>
+     <div class="muted" style="font-size:12px;margin-top:8px">*Data yang melewati periode ini dipindahkan ke penyimpanan cadangan aman setiap hari sekitar pukul 02.00.</div>
+    </section>
+    <section class="audit-retention-panel">
+     <h3>Pengelolaan Cadangan &amp; Pemulihan</h3>
+     <div class="audit-retention-actions">
+      <div class="audit-retention-action">
+       <button class="btn primary" type="button" onclick="downloadAuditLogBackup()">Cadangkan Sekarang</button>
+       <h4>Cadangan Data Manual</h4>
+       <p>Ekspor seluruh Audit Log saat ini ke file JSON secara langsung.</p>
+      </div>
+      <div class="audit-retention-action">
+       <button class="btn primary" type="button" onclick="$('auditRestoreFile').click()">Unggah File JSON</button>
+       <h4>Pulihkan Data dari Cadangan</h4>
+       <p>Unggah file cadangan yang pernah dibuat untuk memulihkan data Audit Log.</p>
+       <input id="auditRestoreFile" type="file" accept=".json,application/json" hidden onchange="restoreAuditLogBackupFile()">
+      </div>
+     </div>
+     <div id="auditRestoreStatus" class="muted" style="font-size:12px;margin-top:8px"></div>
+    </section>
+   </div>
+   <section class="audit-backup-history">
+    <div class="audit-backup-history-head"><h3>Riwayat File Cadangan</h3><input id="auditBackupSearch" class="input audit-backup-search" type="search" placeholder="⌕ Cari nama file..." oninput="renderAuditBackupHistory()"></div>
+    <div id="auditBackupHistoryHost"><div class="muted" style="padding:16px;text-align:center">Memuat riwayat cadangan...</div></div>
+   </section>`;
+   loadAuditBackupHistory();
+ }catch(e){host.innerHTML='<div class="error">'+esc(e?.message||'Gagal memuat pengaturan retensi Audit Log')+'</div>';}
+}
+function dismissAuditRetentionWarning(){AUDIT_RETENTION_WARNING_DISMISSED=true;const el=document.querySelector('.audit-retention-warning');if(el)el.remove();}
+async function saveAuditRetentionSetting(){
+ const days=Number(document.querySelector('input[name="auditRetentionDays"]:checked')?.value||0);if(!days)return;
+ if(!confirm('Simpan masa penyimpanan Audit Log yang baru? Data yang melewati batas akan dicadangkan sebelum dihapus otomatis.'))return;
+ try{const r=await call('saveAuditLogRetentionSettings',TOKEN,days);showToast(r.message||'Pengaturan penyimpanan berhasil disimpan.');loadAuditLogRetentionSettings();}
+ catch(e){customAlert('Gagal menyimpan pengaturan: '+(e.message||e));}
+}
+function downloadJsonFile(data,name){
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+async function downloadAuditLogBackup(){
+ try{const r=await call('createAuditLogBackup',TOKEN);if(r.data)downloadJsonFile(r.data,r.name);showToast('Cadangan Audit Log berhasil dibuat: '+r.name);loadAuditBackupHistory();}
+ catch(e){customAlert('Gagal membuat cadangan Audit Log: '+(e.message||e));}
+}
+async function runAuditRetentionNow(){
+ if(!confirm('Jalankan pemeriksaan batas penyimpanan sekarang? Data yang melewati batas akan dicadangkan ke Google Drive lalu dihapus dari database.'))return;
+ try{const r=await call('saveAuditLogRetentionSettings',TOKEN,Number(document.querySelector('input[name="auditRetentionDays"]:checked')?.value||7));showToast(r.message||'Pengaturan diperbarui.');const x=await call('processAuditLogRetentionNow',TOKEN);showToast('Pembersihan selesai. '+Number(x.archivedRows||0)+' baris dicadangkan dan dihapus.');loadAuditLogRetentionSettings();loadAuditLog();}
+ catch(e){customAlert('Pembersihan gagal: '+(e.message||e));}
+}
+async function loadAuditBackupHistory(){
+ const host=$('auditBackupHistoryHost');if(!host)return;
+ host.innerHTML='<div class="muted" style="padding:16px;text-align:center">Memuat riwayat cadangan...</div>';
+ try{const r=await call('listAuditLogBackups',TOKEN);AUDIT_BACKUP_HISTORY_CACHE=Array.isArray(r.rows)?r.rows:[];renderAuditBackupHistory();}
+ catch(e){host.innerHTML='<div class="error" style="padding:12px">'+esc(e.message||'Gagal memuat riwayat cadangan')+'</div>';}
+}
+function renderAuditBackupHistory(){
+ const host=$('auditBackupHistoryHost');if(!host)return;
+ const q=String($('auditBackupSearch')?.value||'').toLowerCase();
+ const rows=AUDIT_BACKUP_HISTORY_CACHE.filter(x=>String(x.name||'').toLowerCase().includes(q));
+ if(!rows.length){host.innerHTML='<div class="muted" style="padding:18px;text-align:center">Belum ada file cadangan atau tidak ada hasil pencarian.</div>';return;}
+ host.innerHTML='<div style="overflow-x:auto"><table class="audit-backup-table"><thead><tr><th>Nama File Cadangan</th><th>Tanggal Pembuatan</th><th>Ukuran File</th><th>Jenis</th><th>Aksi</th></tr></thead><tbody>'+
+ rows.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.created||'-')+'</td><td>'+esc(x.size||'-')+'</td><td>'+esc(x.type||'Otomatis')+'</td><td><button class="audit-backup-action" onclick="downloadStoredAuditBackup(&quot;'+esc(x.id)+'&quot;)">⇩ Unduh</button><button class="audit-backup-action delete" onclick="deleteStoredAuditBackup(&quot;'+esc(x.id)+'&quot;)">▤ Hapus</button></td></tr>').join('')+
+ '</tbody></table></div>';
+}
+async function downloadStoredAuditBackup(id){
+ try{const r=await call('getAuditLogBackupFile',TOKEN,id);downloadJsonFile(r.data,r.name);showToast('File cadangan berhasil diunduh.');}
+ catch(e){customAlert('Gagal mengunduh cadangan: '+(e.message||e));}
+}
+async function deleteStoredAuditBackup(id){
+ try{
+   // Endpoint pratinjau terpisah dan hanya-baca: tidak pernah memindahkan file ke Sampah.
+   const preview=await call('getAuditLogBackupDeletePreview',TOKEN,id);
+   if(!preview||preview.confirmationRequired!==true)throw new Error('Pratinjau penghapusan tidak valid.');
+   const message='Anda akan menghapus file cadangan: '+preview.name+
+     '?';
+   const approved=await customConfirm(message,'Konfirmasi Penghapusan Cadangan');
+   if(approved!==true)return;
+   // Endpoint mutasi berbeda. Tidak dipanggil ketika dialog dibatalkan/ditutup/Escape.
+   const result=await call('confirmDeleteAuditLogBackup',TOKEN,id,'YA, LANJUTKAN');
+   if(!result||result.deleted!==true)throw new Error('Backend belum mengonfirmasi penghapusan.');
+   showToast('File cadangan berhasil dipindahkan ke Sampah Google Drive.');
+   await loadAuditBackupHistory();
+ }catch(e){customAlert('Penghapusan file cadangan gagal: '+(e.message||e));}
+}
+async function restoreAuditLogBackupFile(){
+ const file=$('auditRestoreFile')?.files?.[0],status=$('auditRestoreStatus');if(!file){if(status)status.textContent='Pilih file cadangan JSON terlebih dahulu.';return;}
+ if(file.size>15*1024*1024){if(status)status.textContent='Ukuran file melebihi batas 15 MB.';return;}
+ try{
+   const data=JSON.parse(await file.text());
+   if(!confirm('Pulihkan data dari '+file.name+'? Baris dengan ID yang sudah ada akan dilewati.'))return;
+   if(status)status.textContent='Memvalidasi dan memulihkan data...';
+   const r=await call('restoreAuditLogBackup',TOKEN,data);
+   if(status)status.textContent='Pemulihan selesai. '+Number(r.restored||0)+' baris ditambahkan; '+Number(r.skipped||0)+' duplikasi dilewati.';
+   showToast('Pemulihan Audit Log selesai.');loadAuditLogRetentionSettings();loadAuditLog();
+ }catch(e){if(status)status.textContent='Gagal memulihkan: '+(e.message||e);}
+}
+
+
+</script>

@@ -1,0 +1,42 @@
+<!-- Stage 8 — Shared browser download/export engine.
+     Keeps export handlers globally visible for existing inline onclick handlers.
+     Shared runtime dependencies: TOKEN, $, call, customAlert, showToast.
+     This module does not change backend report generation or spreadsheet APIs. -->
+<script>
+function downloadBlobFile(blob, filename, revokeDelayMs=1800){
+ if(!(blob instanceof Blob))throw new TypeError('Objek ekspor bukan Blob yang valid.');
+ const safeName=String(filename||'download').trim()||'download';
+ const url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=safeName;a.style.display='none';
+ document.body.appendChild(a);a.click();a.remove();
+ window.setTimeout(()=>URL.revokeObjectURL(url),Math.max(500,Number(revokeDelayMs)||1800));
+ return safeName;
+}
+function buildCsvBlob(rows){
+ const csv=(rows||[]).map(row=>(row||[]).map(value=>'"'+String(value??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ return new Blob(['\ufeff'+csv+'\r\n'],{type:'text/csv;charset=utf-8;'});
+}
+async function downloadReport(fmt){
+ try{
+  const type=$('repType')?.value||'stockcard';
+  const r=await call('generateReport',TOKEN,type,$('repFrom')?.value||'',$('repTo')?.value||'',$('repProduct')?.value||'',fmt);
+  const file=r&&r[fmt];if(!file||!file.base64)throw new Error('Server tidak mengembalikan berkas laporan '+String(fmt||'').toUpperCase()+'.');
+  const binary=atob(file.base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  downloadBlobFile(new Blob([bytes],{type:file.mime||'application/octet-stream'}),file.name||('Laporan.'+fmt));
+  showToast('Laporan berhasil dibuat');
+ }catch(e){customAlert(e.message||'Gagal membuat laporan.');}
+}
+async function exportStockMutationCsv(){
+ const pid=$('smProduct')?.value||'',from=$('smFrom')?.value||'',to=$('smTo')?.value||'';
+ const headers=['Waktu','Nama Obat','No. Batch','Jenis Mutasi','No. Referensi','Masuk','Keluar','Saldo Akhir','Keterangan','Petugas'];
+ try{
+  const allRows=await call('getStockCard',TOKEN,pid,from,to);
+  const rows=(Array.isArray(allRows)?allRows:[]).map(x=>[x.Tanggal+' '+(x.Waktu||''),x.NamaProduk,x.NoBatch,x.Jenis,x.Ref,x.QtyMasuk,x.QtyKeluar,x.Saldo,x.Keterangan,x.User]);
+  downloadBlobFile(buildCsvBlob([headers,...rows]),'Kartu_Stok_Mutasi_'+new Date().toISOString().slice(0,10)+'.csv',2000);
+  showToast('Ekspor kartu stok selesai');
+ }catch(e){customAlert('Gagal mengekspor kartu stok: '+(e.message||e));}
+}
+
+
+</script>

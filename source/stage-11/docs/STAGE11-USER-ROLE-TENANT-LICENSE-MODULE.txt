@@ -1,0 +1,60 @@
+TAHAP 11 — USER MANAGEMENT, ROLE & PERMISSION, TENANT & LICENSE MANAGEMENT
+
+Baseline: paket APOTEK_SMART_POS_MODULAR_PWA hasil Tahap 10 yang diunggah pada percakapan ini.
+
+MODUL BARU
+1. js_access_control.html
+   - renderManajemenAkses()
+   - saveFeatureAccessSettings()
+   - resetFeatureAccessDefaults()
+   - delAccessUser()
+   - State FEATURE_ACCESS / FEATURE_LABELS / FEATURE_ACCESS_READY tetap di core karena
+     dipakai oleh router, sidebar, dan pemeriksaan akses client-side.
+
+2. js_user_management.html
+   - Server-side user pagination dan search.
+   - Render daftar pengguna, form tambah/edit, status akun, delegated-license panel.
+   - Menjaga request/render sequence guards dan seluruh DOM ID serta inline handler.
+   - Password reset URL flow tetap berada di js_password_reset.html.
+
+3. js_tenant.html
+   - renderTenantManagement() dan seluruh operasi daftar, detail, pembuatan, status,
+     penghapusan tenant, serta salin kredensial.
+   - Shared helpers formatLicenseDate(), renderLicenseWorkspaceTabs(),
+     filterManagementRows() tersedia bagi modul license dan user.
+
+4. js_license.html
+   - renderLicenseManagement(), form tambah/perpanjang lisensi, aktivasi/nonaktifkan,
+     dan penghapusan lisensi master/delegated.
+
+KEPUTUSAN KOMPATIBILITAS
+- Nama fungsi global, state global, DOM ID, inline onclick/oninput, API method, dan payload
+  dipertahankan dari baseline.
+- READ_API_CALLS sudah memuat getUsersPage, listLicenses, listTenants pada baseline; tidak diubah.
+- Backend Code.gs, skema Spreadsheet, autentikasi, otorisasi server, dan kontrak API tidak diubah.
+- FEATURE_ACCESS globals tetap di core karena page(), applyAdminMenuVisibility(),
+  canShowTransactionAction(), dan hasClientFeatureAccess() membacanya.
+- Role enforcement UI bukan pengganti pemeriksaan otorisasi backend.
+- Tenant/license administration tetap mengandalkan pemeriksaan USER.isLicenseOwner yang ada.
+
+URUTAN INCLUDE BARU
+js_tenant -> js_license -> js_user_management -> js_access_control -> js_app_core.
+Semua modul adalah classic scripts agar fungsi tetap global untuk inline event handlers.
+
+BATAS VALIDASI
+Pemeriksaan statis meliputi syntax JavaScript, identitas fungsi sebelum/sesudah, duplicate
+declaration check, urutan include, ekspansi GitHub Pages, backend hash, dan ZIP integrity.
+Belum dilakukan pengujian live pada Apps Script, Spreadsheet, Drive, atau tenant produksi.
+
+UJI STAGING WAJIB
+1. Admin: cari pengguna, pindah halaman, tambah/edit/nonaktifkan/hapus permanen sesuai izin.
+2. Delegated license panel: verifikasi info lisensi Admin dan status lisensi pengguna bawahan.
+3. Role access: ubah hak akses Kasir/Pembelian/Gudang, simpan, login ulang sebagai masing-masing role.
+4. Pastikan akses halaman ditolak di UI dan backend tetap menjadi otoritas final.
+5. Tenant: list, detail lisensi, buat tenant, salin kredensial, nonaktifkan/aktifkan tenant.
+6. Uji penghapusan hanya pada tenant staging nonaktif; pastikan DEFAULT tidak dapat dihapus.
+7. License: buat/perpanjang, aktifkan/nonaktifkan, hapus license master dan delegated.
+8. Verifikasi email unik, ParentLicenseID, OwnerAdminEmail, LicenseType, StartDate, DurationDays,
+   ExpiryDate, Status, dan relasi tenant pada hasil backend.
+9. Password reset: uji request, link token, expiry token, dan penggantian password.
+10. Uji dua Admin/owner secara bersamaan untuk memastikan pembatasan server-side tetap berlaku.

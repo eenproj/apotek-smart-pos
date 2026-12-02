@@ -1,0 +1,53 @@
+<!-- Stage 11A — Feature Access / Role Permission UI.
+     FEATURE_ACCESS, FEATURE_LABELS and FEATURE_ACCESS_READY remain shared globals in core
+     because page routing and sidebar visibility consume them. -->
+<script>
+async function renderManajemenAkses(){
+ if(String(USER?.role||'').toUpperCase()!=='ADMIN'){
+  showToast('Manajemen Akses hanya tersedia untuk Admin.');return;
+ }
+ openModal('🔐 Manajemen Akses Fitur','<div id="featureAccessContent"><div class="muted">Memuat pengaturan akses...</div></div>');
+ let cfg;
+ try{cfg=await call('getFeatureAccess',TOKEN);}catch(e){const host=$('featureAccessContent');if(host)host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';return;}
+ FEATURE_LABELS=cfg.features||{};
+ const roles=['KASIR','PEMBELIAN','GUDANG'];
+ // Pengelompokan mengikuti Grup Menu pada sidebar; fitur di dalam grup diurutkan A-Z.
+ const accessMenuGroups=[
+   {title:'Dashboard',keys:['dashboard']},
+   {title:'Master Data',keys:['produk','kategori','satuan','rak','supplier','users']},
+   {title:'Pembelian',keys:['rencana','pesanan','pembelian','returBeli']},
+   {title:'Penjualan',keys:['kasir','kasirRecent','kasirRecentActions','kasirSaleNotify','penjualan','returJual','salesDetailAction','salesKebabAction']},
+   {title:'Persediaan',keys:['stok','stokKebabAction','opname','kartuStok','kartuStokKebabAction']},
+   {title:'Laporan & Konfigurasi',keys:['laporan','reportKartuStok','reportLabaRugi','reportPembelian','reportPenjualan','reportPersediaan','reportStokNegatif','reportStokKadaluarsa','reportRetur','reportPriceHistory','profilApotek','pengaturan','backupRestore','printerStruk','auditLog']}
+ ];
+ const groupedKeys=new Set(accessMenuGroups.flatMap(group=>group.keys));
+ const extraKeys=Object.keys(FEATURE_LABELS).filter(key=>!groupedKeys.has(key));
+ if(extraKeys.length)accessMenuGroups.push({title:'Lainnya',keys:extraKeys});
+ let rows='';
+ accessMenuGroups.forEach(group=>{
+   const keys=group.keys.filter(key=>Object.prototype.hasOwnProperty.call(FEATURE_LABELS,key))
+     .sort((a,b)=>String(FEATURE_LABELS[a]).localeCompare(String(FEATURE_LABELS[b]),'id',{sensitivity:'base'}));
+   if(!keys.length)return;
+   rows+=`<tr class="feature-access-group-row"><td colspan="5">${esc(group.title)}</td></tr>`;
+   keys.forEach(key=>{
+     rows+=`<tr><td>${esc(FEATURE_LABELS[key])}</td>${roles.map(role=>`<td><label class="feature-access-cell" title="${esc(role)} — ${esc(FEATURE_LABELS[key])}"><input type="checkbox" class="feature-access-check" data-role="${role}" data-feature="${key}" ${(cfg.roles[role]||[]).includes(key)?'checked':''} aria-label="${esc(role)} — ${esc(FEATURE_LABELS[key])}"></label></td>`).join('')}<td><span class="badge green">Semua</span></td></tr>`;
+   });
+ });
+ const host=$('featureAccessContent');
+ if(!host)return;
+ host.innerHTML=`<div class="muted" style="margin-bottom:12px">Atur fitur yang dapat diakses oleh masing-masing role. Admin selalu memiliki akses penuh.</div><div class="toolbar" style="justify-content:flex-end;margin-bottom:12px"><button class="btn" type="button" onclick="resetFeatureAccessDefaults()">Reset Default</button><button class="btn primary" type="button" onclick="saveFeatureAccessSettings()">Simpan Hak Akses</button></div><div class="section table-wrap"><table class="table feature-access-table"><thead><tr><th>Fitur</th><th>Kasir</th><th>Pembelian</th><th>Gudang</th><th>Admin</th></tr></thead><tbody>${rows}</tbody></table></div><div class="muted" style="margin-top:10px">Catatan: pembatasan menu diterapkan pada antarmuka aplikasi. Operasi yang sudah memiliki pemeriksaan izin backend tetap mengikuti pemeriksaan tersebut.</div>`;
+}
+async function saveFeatureAccessSettings(){
+ const roles={KASIR:[],PEMBELIAN:[],GUDANG:[]};
+ document.querySelectorAll('.feature-access-check:checked').forEach(el=>{if(roles[el.dataset.role])roles[el.dataset.role].push(el.dataset.feature);});
+ try{await call('saveFeatureAccess',TOKEN,{roles});showToast('Hak akses fitur berhasil disimpan.');const mine=await call('getMyFeatureAccess',TOKEN);FEATURE_ACCESS={[mine.role]:mine.features};FEATURE_ACCESS_READY=true;applyAdminMenuVisibility();}
+ catch(e){customAlert(e.message||e);}
+}
+async function resetFeatureAccessDefaults(){
+ if(!await customConfirm('Kembalikan hak akses ke pengaturan default?'))return;
+ try{const cfg=await call('getFeatureAccess',TOKEN);const defaults={KASIR:['dashboard','kasir','penjualan','returJual','stok','stokKebabAction','kartuStok','kartuStokKebabAction','profilApotek'],PEMBELIAN:['dashboard','produk','kategori','satuan','rak','supplier','rencana','pesanan','pembelian','returBeli','stok','stokKebabAction','kartuStok','kartuStokKebabAction','profilApotek'],GUDANG:['dashboard','produk','kategori','satuan','rak','supplier','stok','stokKebabAction','opname','kartuStok','kartuStokKebabAction','profilApotek','kasirRecent','kasirSaleNotify']};defaults.KASIR.push('kasirRecentActions','salesDetailAction','salesKebabAction');await call('saveFeatureAccess',TOKEN,{roles:defaults});await renderManajemenAkses();showToast('Hak akses dikembalikan ke default.');}catch(e){customAlert(e.message||e);}
+}
+async function delAccessUser(id){if(!await customConfirm('Nonaktifkan akun?'))return;try{await call('deleteUser',TOKEN,id);await renderManajemenAkses();showToast('Akun dinonaktifkan.')}catch(e){customAlert(e.message)}}
+
+
+</script>

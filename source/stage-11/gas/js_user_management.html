@@ -1,0 +1,202 @@
+<!-- Stage 11B — User Management.
+     Keeps original server-side pagination, render sequence guards, user form IDs, and
+     delegated-license controls. Password reset URL flow remains in js_password_reset.html. -->
+<script>
+let USERS_RENDER_SEQUENCE=0;
+let USERS_RENDER_CACHE=[];
+let USERS_VISIBLE_ROWS=[];
+let USERS_CURRENT_PAGE=1;
+const USERS_PAGE_SIZE=25;
+let USERS_SEARCH_QUERY='';
+let USERS_TOTAL_RECORDS=0;
+let USERS_TOTAL_PAGES=1;
+let USERS_REQUEST_SEQUENCE=0;
+
+function renderUsersTablePage_(){
+ const host=$('userManagementTableHost');
+ if(!host)return;
+ const rows=USERS_VISIBLE_ROWS.map((x,i)=>`<tr>
+  <td>${esc(x.Username)}</td><td>${esc(x.Nama)}</td><td>${esc(x.Email||'')}</td>
+  <td>${esc(x.Role||'')}</td><td>${esc(x.Status||'')}</td>
+  <td class="user-actions-cell"><div class="user-actions">
+   <button class="btn sm icon-btn user-action-btn" onclick="editManagedUser_(${i})" title="Edit" aria-label="Edit" type="button">${apotekSvg('edit')}</button>
+   <button class="btn sm danger icon-btn user-action-btn" type="button" title="Nonaktifkan pengguna" aria-label="Nonaktifkan pengguna" onclick="disableManagedUser_(${i})">${apotekSvg('power')}</button>
+   <button class="btn sm danger icon-btn user-action-btn" type="button" title="Hapus pengguna" aria-label="Hapus pengguna" onclick="deleteManagedUser_(${i})">${apotekSvg('trash')}</button>
+  </div></td>
+ </tr>`);
+ const total=USERS_TOTAL_RECORDS;
+ const start=total?(USERS_CURRENT_PAGE-1)*USERS_PAGE_SIZE+1:0;
+ const to=Math.min(USERS_CURRENT_PAGE*USERS_PAGE_SIZE,total);
+ const tableHtml=total?table(['Username','Nama','Email','Role','Status','Aksi'],rows):'<div class="muted" style="padding:18px 8px;text-align:center">'+(USERS_SEARCH_QUERY?'Tidak ada pengguna yang cocok dengan pencarian.':'Belum ada data pengguna.')+'</div>';
+ host.innerHTML=tableHtml+`<div class="users-pagination" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px">
+  <span class="muted" style="font-size:12px">Menampilkan ${start}–${to} dari ${total} pengguna</span>
+  <div style="display:flex;align-items:center;gap:8px">
+   <button class="btn sm" type="button" onclick="changeUsersPage_(-1)" ${USERS_CURRENT_PAGE<=1?'disabled':''}>‹ Sebelumnya</button>
+   <span class="muted" style="font-size:12px">Halaman ${USERS_CURRENT_PAGE} / ${USERS_TOTAL_PAGES}</span>
+   <button class="btn sm" type="button" onclick="changeUsersPage_(1)" ${USERS_CURRENT_PAGE>=USERS_TOTAL_PAGES?'disabled':''}>Berikutnya ›</button>
+  </div>
+ </div>`;
+}
+
+async function loadUsersPage_(page, query, renderSequence){
+ const host=$('userManagementTableHost');
+ if(!host)return;
+ const requestSequence=++USERS_REQUEST_SEQUENCE;
+ const requestedPage=Math.max(1,Number(page)||1);
+ const requestedQuery=String(query??USERS_SEARCH_QUERY);
+ if(!USERS_VISIBLE_ROWS.length){
+  host.innerHTML='<div class="muted" role="status" aria-live="polite" style="padding:24px 8px;text-align:center">Memuat daftar pengguna...</div>';
+ }
+ try{
+  const result=await call('getUsersPage',TOKEN,requestedQuery,requestedPage,USERS_PAGE_SIZE);
+  if(requestSequence!==USERS_REQUEST_SEQUENCE||renderSequence!==USERS_RENDER_SEQUENCE||CURRENT_PAGE!=='users')return;
+  const rows=Array.isArray(result?.rows)?result.rows:[];
+  USERS_RENDER_CACHE=rows;
+  USERS_VISIBLE_ROWS=rows;
+  USERS_CURRENT_PAGE=Math.max(1,Number(result?.page)||requestedPage);
+  USERS_TOTAL_RECORDS=Math.max(0,Number(result?.totalRecords)||0);
+  USERS_TOTAL_PAGES=Math.max(1,Number(result?.totalPages)||1);
+  renderUsersTablePage_();
+ }catch(e){
+  if(requestSequence!==USERS_REQUEST_SEQUENCE||renderSequence!==USERS_RENDER_SEQUENCE||CURRENT_PAGE!=='users')return;
+  host.innerHTML='<div class="error" style="padding:16px">'+esc(e.message||'Gagal memuat daftar pengguna.')+'</div>';
+ }
+}
+function changeUsersPage_(delta){
+ const pendingSearch=DEBOUNCE_TASKS.get('users-server-search');
+ if(pendingSearch)clearTimeout(pendingSearch);
+ DEBOUNCE_TASKS.delete('users-server-search');
+ const next=Math.min(USERS_TOTAL_PAGES,Math.max(1,USERS_CURRENT_PAGE+Number(delta||0)));
+ if(next===USERS_CURRENT_PAGE)return;
+ USERS_CURRENT_PAGE=next;
+ void loadUsersPage_(next,USERS_SEARCH_QUERY,USERS_RENDER_SEQUENCE);
+}
+function filterUsersTable_(value){
+ USERS_SEARCH_QUERY=String(value||'').slice(0,120);
+ USERS_CURRENT_PAGE=1;
+ debounceTask('users-server-search',()=>loadUsersPage_(1,USERS_SEARCH_QUERY,USERS_RENDER_SEQUENCE),300);
+}
+function editManagedUser_(index){const user=USERS_VISIBLE_ROWS[Number(index)];if(user)userForm(user);}
+function disableManagedUser_(index){const user=USERS_VISIBLE_ROWS[Number(index)];if(user)delUser(user.ID);}
+function deleteManagedUser_(index){
+ const user=USERS_VISIBLE_ROWS[Number(index)];
+ if(user)permanentlyDeleteUser(user.ID,user.Email||user.Username||'pengguna');
+}
+
+async function renderUsers(){
+ const renderSequence=++USERS_RENDER_SEQUENCE;
+ const isAdmin=String(USER?.role||'').toUpperCase()==='ADMIN';
+ const canDelegate=isAdmin&&!USER?.isLicenseOwner;
+ USERS_RENDER_CACHE=[];USERS_VISIBLE_ROWS=[];USERS_CURRENT_PAGE=1;USERS_SEARCH_QUERY='';
+ USERS_TOTAL_RECORDS=0;USERS_TOTAL_PAGES=1;USERS_REQUEST_SEQUENCE++;
+
+ // Kerangka halaman ditampilkan sebelum request selesai agar navigasi tetap responsif.
+ $('view').innerHTML=`<div class="toolbar" style="justify-content:space-between;align-items:center">
+   <button class="btn primary" onclick="userForm()">+ Tambah Pengguna</button>
+   ${isAdmin?'<button class="btn" type="button" onclick="renderManajemenAkses()">🔐 Manajemen Akses</button>':''}
+  </div>
+  ${canDelegate?`
+   <div id="userAdminLicensePanel" class="card section" style="border-left:4px solid var(--primary);margin-bottom:14px">
+    <h3 style="margin:0 0 8px">Lisensi Admin Anda</h3>
+    <div class="muted">Memuat informasi lisensi...</div>
+   </div>
+   <div id="userDelegatedLicensePanel" class="card section" style="border-left:4px solid var(--primary)">
+    <h3 style="margin:0 0 8px">Lisensi Pengguna Bawahan</h3>
+    <div class="muted">Memuat daftar lisensi pengguna bawahan...</div>
+   </div>`:''}
+  <section class="users-management-card" aria-label="Daftar Pengguna">
+   <div class="users-management-head">
+    <div class="users-management-title">
+     <h3>Daftar Pengguna</h3>
+     <p class="muted">Kelola akun, peran, dan status pengguna aplikasi.</p>
+    </div>
+    <div class="users-management-search">
+     <label for="usersTableSearch">Cari Pengguna</label>
+     <input id="usersTableSearch" type="search" placeholder="Username, nama, email, role, atau status..." autocomplete="off" oninput="filterUsersTable_(this.value)">
+    </div>
+   </div>
+   <div id="userManagementTableHost" class="users-management-table-host">
+    <div class="muted" role="status" aria-live="polite" style="padding:24px 8px;text-align:center">Memuat daftar pengguna...</div>
+   </div>
+  </section>`;
+
+ // Data tabel dan panel lisensi berjalan paralel; panel lisensi tidak menahan tabel.
+ void loadUsersPage_(1,'',renderSequence);
+ if(canDelegate){
+  void loadUserLicensePanels_(renderSequence).catch(error=>{
+   console.warn('Panel lisensi pengguna gagal dimuat:',error);
+  });
+ }
+}
+
+async function loadUserLicensePanels_(renderSequence){
+ const [licenseResult,delegatedResult]=await Promise.allSettled([
+  call('getMyLicenseInfo',TOKEN),
+  call('listMyDelegatedUsers',TOKEN)
+ ]);
+ if(renderSequence!==USERS_RENDER_SEQUENCE||CURRENT_PAGE!=='users')return;
+
+ const myLicense=licenseResult.status==='fulfilled'?(licenseResult.value||null):null;
+ const myLicenseError=licenseResult.status==='rejected'
+  ?(licenseResult.reason?.message||'Informasi lisensi Admin tidak dapat dimuat.'):
+  '';
+ const delegated=delegatedResult.status==='fulfilled'?(delegatedResult.value||[]):[];
+ const delegatedError=delegatedResult.status==='rejected'
+  ?(delegatedResult.reason?.message||'Lisensi pengguna bawahan tidak dapat dimuat.'):
+  '';
+
+ const licenseHost=$('userAdminLicensePanel');
+ if(licenseHost){
+  licenseHost.innerHTML=`<h3 style="margin:0 0 8px">Lisensi Admin Anda</h3>
+   <div class="muted" style="margin-bottom:12px">Lisensi ini diberikan dan dikelola oleh Pengembang.</div>
+   ${myLicenseError?`<div class="error">${esc(myLicenseError)}</div>`:!myLicense||!myLicense.found?`<div class="muted">${esc(myLicense?.Message||'Lisensi Admin belum ditemukan.')}</div>`:`<div class="grid2" style="gap:12px">
+    <div><div class="muted" style="font-size:12px">Email Admin</div><strong>${esc(myLicense.Email||'-')}</strong></div>
+    <div><div class="muted" style="font-size:12px">Tanggal Mulai</div><strong>${esc(formatLicenseDate(myLicense.StartDate)||'-')}</strong></div>
+    <div><div class="muted" style="font-size:12px">Tanggal Kedaluwarsa</div><strong>${esc(formatLicenseDate(myLicense.ExpiryDate)||'-')}</strong></div>
+    <div><div class="muted" style="font-size:12px">Status Lisensi</div><span class="badge ${String(myLicense.Status).toUpperCase()==='AKTIF'&&myLicense.IsValid?'green':'red'}">${esc(myLicense.Status||'NONAKTIF')}${!myLicense.IsValid&&myLicense.Status==='AKTIF'?' — TIDAK BERLAKU':''}</span></div>
+   </div>${myLicense.Message?`<div class="muted" style="margin-top:10px">${esc(myLicense.Message)}</div>`:''}`}
+  `;
+ }
+
+ const delegatedHost=$('userDelegatedLicensePanel');
+ if(delegatedHost){
+  delegatedHost.innerHTML=`<h3 style="margin:0 0 8px">Lisensi Pengguna Bawahan</h3>
+   <div class="muted" style="margin-bottom:12px">Daftar ini menampilkan akun pengguna yang lisensinya diterbitkan oleh Admin Anda. Masa berlaku mengikuti tanggal kedaluwarsa lisensi Admin Anda.</div>
+   ${delegatedError?`<div class="error">${esc(delegatedError)}</div>`:table(['Email Pengguna','Berlaku Sampai','Status Lisensi','Aksi'],delegated.map(d=>`<tr>
+    <td>${esc(d.Email)}</td><td>${esc(d.ExpiryDate||'-')}</td>
+    <td><span class="badge ${String(d.Status).toUpperCase()==='AKTIF'?'green':'red'}">${esc(d.Status||'-')}</span></td>
+    <td><button class="btn sm ${String(d.Status).toUpperCase()==='AKTIF'?'danger':'success'}" type="button" onclick="toggleDelegatedLicense('${esc(d.LicenseID)}','${String(d.Status).toUpperCase()==='AKTIF'?'NONAKTIF':'AKTIF'}')">${String(d.Status).toUpperCase()==='AKTIF'?'Nonaktifkan Lisensi':'Aktifkan Lisensi'}</button></td>
+   </tr>`))}
+  `;
+ }
+}
+
+function toggleUserPasswordVisibility(){
+ const input=$('uPass'),button=$('toggleUserPasswordBtn');
+ if(!input||!button)return;
+ const show=input.type==='password';
+ input.type=show?'text':'password';
+ button.innerHTML=apotekSvg(show?'eye-off':'eye');
+ button.setAttribute('aria-label',show?'Sembunyikan password':'Tampilkan password');
+ button.setAttribute('title',show?'Sembunyikan password':'Tampilkan password');
+ button.setAttribute('aria-pressed',show?'true':'false');
+ input.focus();
+}
+function userForm(x={}){
+ const delegatedNote=String(USER?.role||'').toUpperCase()==='ADMIN'&&!USER?.isLicenseOwner?'<div class="full" style="padding:10px 12px;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:12px">Akun ini akan memperoleh lisensi delegasi otomatis. Masa berlaku mengikuti tanggal kedaluwarsa lisensi Admin yang sedang login.</div>':'';
+ openModal(x.ID?'Edit Pengguna':'Tambah Pengguna',`<div class="form-grid"><div><label>Username</label><input id="uUser" value="${esc(x.Username||'')}"></div><div><label>Nama</label><input id="uNama" value="${esc(x.Nama||'')}"></div><div><label>Email Pengguna</label><input id="uEmail" type="email" value="${esc(x.Email||'')}" placeholder="nama@email.com" required></div><div><label>Role</label><select id="uRole"><option ${x.Role==='ADMIN'?'selected':''}>ADMIN</option><option ${x.Role==='KASIR'?'selected':''}>KASIR</option><option ${x.Role==='PEMBELIAN'?'selected':''}>PEMBELIAN</option><option ${x.Role==='GUDANG'?'selected':''}>GUDANG</option></select></div><div><label>Status</label><select id="uStatus"><option>AKTIF</option><option ${x.Status==='NONAKTIF'?'selected':''}>NONAKTIF</option></select></div><div class="full"><label for="uPass">Password ${x.ID?'(kosongkan jika tidak diubah)':''}</label><div class="password-input-wrap"><input id="uPass" type="password" autocomplete="new-password" placeholder="${x.ID?'Kosongkan jika tidak ingin mengubah password':'Masukkan password'}"><button id="toggleUserPasswordBtn" class="password-toggle-btn" type="button" onclick="toggleUserPasswordVisibility()" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">${apotekSvg('eye')}</button></div></div>${delegatedNote}<div class="full">${formButton('Simpan','saveUser()')}</div></div>`);window._edit=x;
+}
+async function saveUser(){try{let x=window._edit||{};await call('saveUser',TOKEN,{ID:x.ID||'',Username:$('uUser').value,Nama:$('uNama').value,Email:$('uEmail').value,Role:$('uRole').value,Status:$('uStatus').value,Password:$('uPass').value});closeModal();page('users');showToast('Pengguna tersimpan. Lisensi delegasi mengikuti masa berlaku lisensi Admin.')}catch(e){customAlert(e.message)}}
+async function toggleDelegatedLicense(id,status){try{await call('setDelegatedLicenseStatus',TOKEN,id,status);showToast('Status lisensi pengguna diperbarui.');await renderUsers();}catch(e){customAlert(e.message)}}
+async function delUser(id){if(!await customConfirm('Nonaktifkan akun?'))return;try{await call('deleteUser',TOKEN,id);page('users')}catch(e){customAlert(e.message)}}
+
+async function permanentlyDeleteUser(id,label){
+ const ok=await customConfirm('Hapus permanen pengguna '+label+' beserta lisensi yang terkait? Tindakan ini tidak dapat dibatalkan.');
+ if(!ok)return;
+ try{await call('deleteManagedUser',TOKEN,id);showToast('Pengguna dan lisensi terkait berhasil dihapus.');await renderUsers();}
+ catch(e){customAlert(e.message||e);}
+}
+
+
+
+</script>

@@ -1,0 +1,131 @@
+<!-- Stage 9 — Backup, Restore, Validation & Disaster Recovery UI. -->
+<script>
+function renderBackupRestore(){
+ if(String(USER?.role||'').toUpperCase()!=='ADMIN'){
+  $('view').innerHTML='<div class="card"><h3>💾 Backup &amp; Restore</h3><div class="error">Halaman ini hanya tersedia untuk Admin.</div></div>';return;
+ }
+ $('view').innerHTML=`<div style="margin-bottom:16px"><h2 style="margin:0 0 6px;font-size:22px;font-weight:800">💾 Backup &amp; Restore</h2><p class="muted" style="margin:0">Kelola pencadangan dan pemulihan seluruh data aplikasi Apotek. Halaman ini berada di grup LAPORAN &amp; KONFIGURASI dan hanya dapat digunakan oleh Admin.</p></div>
+ 
+ 
+
+
+
+
+
+<div class="backup-actions-grid">
+ <div class="card"><div class="toolbar" style="align-items:center;gap:12px"><div><h3 style="margin:0">⬇️ Unduh Cadangan Lengkap</h3><div class="muted" style="margin-top:6px">Unduh seluruh data inventaris, batch stok, master data, pembelian, penjualan, retur, stok opname, kartu stok, rencana/pesanan pembelian, pengaturan, dan log aktivitas sebagai berkas JSON.</div></div></div><div class="backup-action-content"><button id="downloadFullBackupBtn" class="btn primary" type="button" onclick="downloadFullBackup()">⬇️ Unduh Cadangan JSON</button><p class="muted">Simpan berkas di lokasi aman karena berisi data operasional apotek.</p></div></div>
+ <div class="card backup-restore-card"><div class="toolbar" style="align-items:center;gap:12px"><div><h3 style="margin:0">♻️ Pulihkan Cadangan (Import JSON)</h3><div class="muted" style="margin-top:6px">Pilih berkas JSON hasil Unduh Cadangan untuk memulihkan data inventaris dan riwayat transaksi.</div></div></div><div class="backup-action-content"><div style="width:100%"><label for="restoreBackupFile">Berkas cadangan (.json)</label><input id="restoreBackupFile" type="file" accept=".json,application/json" style="width:100%"></div><button id="restoreFullBackupBtn" class="btn" type="button" onclick="restoreFullBackup()">♻️ Pulihkan Cadangan</button><p class="muted">Peringatan: data operasional saat ini akan ditimpa oleh data dari cadangan. Akun pengguna dan sandi yang sedang berlaku tetap dipertahankan. Gunakan hanya berkas cadangan yang tepercaya.</p></div></div>
+ </div>
+ ${USER?.isLicenseOwner?`<div class="card" style="margin-top:16px"><div class="toolbar" style="justify-content:space-between;gap:12px;flex-wrap:wrap"><div><h3 style="margin:0">🛡️ Ketahanan Data &amp; Monitoring</h3><div class="muted" style="margin-top:5px">Backup harian ke Google Drive, pemeriksaan checksum, audit transaksi, konsistensi stok batch, dan kapasitas database.</div></div><button class="btn primary" type="button" onclick="refreshTahap4DStatus()">Perbarui Status</button></div><div id="backup4dStatus" class="muted" style="padding:12px 0">Memuat status perlindungan data...</div><div class="toolbar" style="gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn primary" type="button" onclick="enableAutomaticBackup()">Aktifkan Backup Harian</button><button class="btn" type="button" onclick="runAutomaticBackup()">Backup Sekarang ke Drive</button><button class="btn" type="button" onclick="runBatchStockIntegrity()">Periksa Batch &amp; Kartu Stok</button><button class="btn" type="button" onclick="runSpreadsheetHealth()">Periksa Kapasitas Spreadsheet</button><button class="btn" type="button" onclick="runTahap4DStressTest()">Jalankan Stress Test Read-Only</button><button class="btn" type="button" onclick="runBackupValidation4D()">Validasi Backup Drive</button><button class="btn" type="button" onclick="runBackupDryRun4D()">Restore Dry-Run</button><button class="btn danger" type="button" onclick="runFailureInjection4D()">Failure Injection Terisolasi</button></div><div id="integrity4dHost" style="margin-top:12px"></div><div id="capacity4dHost" style="margin-top:12px"></div><div id="stress4dHost" style="margin-top:12px"></div><div id="backupValidation4dHost" style="margin-top:12px"></div><div id="failureInjection4dHost" style="margin-top:12px"></div></div>`:''}`;
+ refreshDataArchiveStatus();
+ if(USER?.isLicenseOwner)refreshTahap4DStatus();
+}
+async function refreshTahap4DStatus(){
+ const host=$('backup4dStatus');if(!host)return;host.innerHTML='<div class="muted">Memeriksa status backup...</div>';
+ try{const r=await call('getBackupStatus',TOKEN);host.innerHTML=`<div class="form-grid"><div><b>Jadwal backup</b><div>${r.scheduled?'<span class="badge success">Aktif · harian sekitar 02.00</span>':'<span class="badge warning">Belum diaktifkan</span>'}</div></div><div><b>Backup terakhir berhasil</b><div>${esc(r.lastSuccess||'Belum ada')}</div></div><div><b>Folder Google Drive</b><div>${r.folderConfigured?'Folder khusus dikonfigurasi':'Google Drive utama pemilik skrip'}</div></div><div><b>Status backup</b><div>${r.lastError?'<span class="error">'+esc(r.lastError)+'</span>':'Tidak ada kegagalan backup tercatat'}</div></div><div><b>Status audit log</b><div>${r.auditLastError?'<span class="error">'+esc(r.auditLastError)+'</span>':'Pencatatan audit normal'}</div></div></div>`;}
+ catch(e){host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}
+}
+async function enableAutomaticBackup(){try{const r=await call('configureAutomaticBackup',TOKEN);showToast('Backup otomatis harian berhasil diaktifkan');await refreshTahap4DStatus();customAlert('Backup otomatis diaktifkan. Jadwal berjalan harian sekitar pukul 02.00 waktu proyek Apps Script. Retensi: 14 cadangan terbaru. Pastikan izin Google Drive dan izin trigger sudah disetujui.');}catch(e){customAlert('Gagal mengaktifkan backup otomatis: '+(e.message||e));}}
+async function runAutomaticBackup(){try{const r=await call('runAutomaticBackupNow',TOKEN);showToast('Backup berhasil disimpan ke Google Drive');await refreshTahap4DStatus();customAlert('Backup berhasil dibuat di Google Drive.\nNama: '+r.name+'\nUkuran: '+Math.round((r.size||0)/1024)+' KB');}catch(e){customAlert('Backup gagal: '+(e.message||e));}}
+async function runBatchStockIntegrity(){const host=$('integrity4dHost');if(!host)return;host.innerHTML='<div class="muted">Memeriksa saldo batch dan kartu stok...</div>';try{const r=await call('getBatchStockIntegrity',TOKEN);const productById=new Map((DATA.master.produk||[]).map(p=>[String(p.ID),p]));const productBatchLabel=key=>{const raw=String(key||''),sep=raw.indexOf('|'),productId=sep>=0?raw.slice(0,sep):raw,batch=sep>=0?raw.slice(sep+1):'';const product=productById.get(productId);const productName=product?.NamaProduk||product?.namaProduk||product?.Nama||productId||'Produk tidak dikenal';return `${productName} | Batch: ${batch||'-'}`;};host.innerHTML=`<div class="card" style="background:var(--surface-soft,#f7f9fc);margin:0"><b>Hasil pemeriksaan stok</b><div class="muted">${Number(r.checked)||0} kelompok produk-batch · ${Number(r.batchRows)||0} baris batch · ${Number(r.stockCardRows)||0} baris kartu stok</div><div style="margin:8px 0;font-weight:700">${Number(r.issueCount)||0} temuan</div>${r.issues?.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Produk | Batch</th><th>Saldo Batch</th><th>Net Kartu Stok</th><th>Selisih</th><th>Jenis</th></tr></thead><tbody>${r.issues.slice(0,100).map(x=>`<tr><td>${esc(productBatchLabel(x.key))}</td><td>${Number(x.batchQty)||0}</td><td>${Number(x.cardNet)||0}</td><td>${Number(x.difference)||0}</td><td>${esc(x.type)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="success">Tidak ditemukan selisih pada perbandingan kumulatif.</div>'}<div class="muted" style="margin-top:8px">${esc(r.note||'Pemeriksaan bersifat diagnostik dan tidak mengubah stok.')}</div></div>`;}catch(e){host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}}
+async function runSpreadsheetHealth(){const host=$('capacity4dHost');if(!host)return;host.innerHTML='<div class="muted">Mengukur kapasitas spreadsheet...</div>';try{const r=await call('getSpreadsheetHealth',TOKEN);host.innerHTML=`<div class="card" style="background:var(--surface-soft,#f7f9fc);margin:0"><b>Kapasitas Database</b><div class="form-grid" style="margin-top:8px"><div><label>Ukuran file</label><b>${Number(r.sizeMB)||0} MB</b></div><div><label>Total baris terpakai</label><b>${Number(r.totalRows)||0}</b></div><div><label>Sel grid teralokasi</label><b>${Number(r.totalCells)||0} (${Number(r.cellUsagePct)||0}% dari 10 juta)</b><div class="muted">Sel terpakai: ${Number(r.usedCells)||0}</div></div></div>${r.alerts?.length?'<div class="error" style="margin-top:8px">'+r.alerts.map(esc).join('<br>')+'</div>':'<div class="success" style="margin-top:8px">Belum melewati ambang peringatan kapasitas yang ditetapkan.</div>'}<div class="table-wrap" style="margin-top:10px"><table class="table"><thead><tr><th>Sheet</th><th>Baris</th><th>Kolom</th><th>Sel Grid</th><th>Sel Terpakai</th></tr></thead><tbody>${r.sheets.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.rows}</td><td>${x.columns}</td><td>${x.gridCells||0}</td><td>${x.usedCells||0}</td></tr>`).join('')}</tbody></table></div><div class="muted">${esc(r.limits?.notes||'')}</div></div>`;}catch(e){host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}}
+
+async function runTahap4DStressTest(){
+ const host=$('stress4dHost');if(!host)return;
+ const btn=Array.from(document.querySelectorAll('button')).find(b=>b.getAttribute('onclick')==='runTahap4DStressTest()');
+ const oldText=btn?.textContent||'Jalankan Stress Test Read-Only';
+ if(btn){btn.disabled=true;btn.textContent='Menjalankan pemeriksaan...';}
+ host.innerHTML='<div class="muted">Stress test read-only sedang berjalan. Jangan tutup halaman sampai hasil diterima.</div>';
+ try{
+  // Mulai dari satu iterasi agar aman untuk Apps Script dan mudah mengisolasi kegagalan.
+  const r=await call('runTahap4DReadOnlyStressTest',TOKEN,1);
+  if(!r||typeof r!=='object')throw new Error('Respons Backend kosong atau bukan objek.');
+  const status=String(r.status|| (r.ok?'PASSED':'FAILED')).toUpperCase();
+  const statusClass=status==='PASSED'?'success':status==='WARNING'?'warning':'error';
+  const rows=Array.isArray(r.results)?r.results:[];
+  const resultRows=rows.map(x=>`<tr><td>${esc(x.iteration??'-')}</td><td>${esc(x.check||'-')}</td><td>${esc(x.status||'-')}</td><td>${Number(x.durationMs)||0} ms</td><td>${esc(x.message||x.error||'')}</td></tr>`).join('');
+  host.innerHTML=`<div class="card" style="background:var(--surface-soft,#f7f9fc);margin:0">
+   <div class="toolbar" style="justify-content:space-between"><b>Hasil Stress Test Read-Only</b><span class="badge ${statusClass}">${esc(status)}</span></div>
+   <div class="form-grid" style="margin-top:10px">
+    <div><label>Total pemanggilan</label><b>${Number(r.totalCalls)||0}</b></div>
+    <div><label>Berhasil</label><b>${Number(r.successful)||0}</b></div>
+    <div><label>Gagal</label><b>${Number(r.failed)||0}</b></div>
+    <div><label>Success rate</label><b>${Number(r.successRatePct)||0}%</b></div>
+    <div><label>Rata-rata respons</label><b>${Number(r.averageResponseMs)||0} ms</b></div>
+    <div><label>Respons maksimum</label><b>${Number(r.maxResponseMs)||0} ms</b></div>
+    <div><label>Total durasi</label><b>${Number(r.totalDurationMs)||0} ms</b></div>
+    <div><label>Mode</label><b>${esc(r.mode||'READ-ONLY')}</b></div>
+   </div>
+   ${r.errors?.length?`<div class="error" style="margin-top:10px">${r.errors.map(x=>esc(typeof x==='string'?x:JSON.stringify(x))).join('<br>')}</div>`:''}
+   ${r.warnings?.length?`<div class="muted" style="margin-top:8px">${r.warnings.map(esc).join('<br>')}</div>`:''}
+   ${resultRows?`<div class="table-wrap" style="margin-top:10px"><table class="table"><thead><tr><th>Iterasi</th><th>Pemeriksaan</th><th>Status</th><th>Durasi</th><th>Keterangan</th></tr></thead><tbody>${resultRows}</tbody></table></div>`:''}
+   <div class="muted" style="margin-top:8px">${esc(r.note||'Pemeriksaan diagnostik; tidak melakukan perubahan data operasional.')}</div>
+   <div class="muted" style="margin-top:4px">Waktu: ${esc(r.timestamp||'-')}</div>
+  </div>`;
+ }catch(e){
+  host.innerHTML='<div class="card" style="margin:0"><div class="error"><b>Stress test tidak berhasil menerima respons</b><div style="margin-top:6px">'+esc(e?.message||e)+'</div><div class="muted" style="margin-top:8px">Periksa apakah Backend versi yang memuat runTahap4DReadOnlyStressTest sudah disimpan dan deployment Web App sudah diperbarui. Jika Console hanya menampilkan Promise pending, tunggu respons Apps Script atau periksa Executions pada editor Apps Script.</div></div></div>';
+ }finally{
+  const b=Array.from(document.querySelectorAll('button')).find(x=>x.getAttribute('onclick')==='runTahap4DStressTest()');
+  if(b){b.disabled=false;b.textContent=oldText;}
+ }
+}
+
+
+function render4DResultTable(hostId,title,r){
+ const host=$(hostId);if(!host)return;
+ const rows=r.results||[];
+ const details=rows.length?'<div class="table-wrap"><table class="table"><thead><tr><th>Pengujian</th><th>Status</th><th>Hasil</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.id||x.name||'')+'</td><td>'+esc(x.status||'')+'</td><td>'+esc(x.detail||x.message||x.error||'')+'</td></tr>').join('')+'</tbody></table></div>':'';
+ const counts=r.counts?'<div class="table-wrap"><table class="table"><thead><tr><th>Sheet</th><th>Jumlah baris</th></tr></thead><tbody>'+Object.entries(r.counts).map(([k,v])=>'<tr><td>'+esc(k)+'</td><td>'+esc(v)+'</td></tr>').join('')+'</tbody></table></div>':'';
+ const plan=r.plan?'<div class="table-wrap" style="margin-top:8px"><table class="table"><thead><tr><th>Rencana restore</th><th>Baris</th><th>Kolom</th><th>Estimasi sel</th></tr></thead><tbody>'+r.plan.map(x=>'<tr><td>'+esc(x.sheet)+'</td><td>'+esc(x.rows)+'</td><td>'+esc(x.columns)+'</td><td>'+esc(x.cells)+'</td></tr>').join('')+'</tbody></table></div>':'';
+ const auditInfo=r.auditLogWritten?'<div class="muted">Audit Log pengujian: metadata hasil uji dicatat.</div>':'';
+ host.innerHTML='<div class="card" style="background:var(--surface-soft,#f7f9fc);margin:0"><b>'+esc(title)+'</b><div style="margin:8px 0;font-weight:700">'+(r.ok?'<span class="success">LULUS</span>':'<span class="error">ADA KEGAGALAN</span>')+'</div><div class="muted">'+esc(r.note||'')+'</div>'+(r.fileId?'<div class="muted" style="margin-top:6px">File: '+esc(r.name||r.fileId)+' · '+esc(r.size||0)+' byte</div>':'')+(r.total!==undefined?'<div class="muted">Lulus: '+Number(r.passed||0)+' · Gagal: '+Number(r.failed||0)+' · Total: '+Number(r.total||0)+'</div>':'')+(r.durationMs!==undefined?'<div class="muted">Durasi: '+Number(r.durationMs||0)+' ms · Data operasional produksi disentuh: '+(r.operationalDataTouched||r.databaseTouched?'Ya':'Tidak')+'</div>':'')+counts+plan+auditInfo+details+'</div>';
+}
+async function runBackupValidation4D(){
+ const host=$('backupValidation4dHost');if(host)host.innerHTML='<div class="muted">Membaca ulang backup dari Google Drive dan memeriksa checksum...</div>';
+ try{const r=await call('validateBackupFile',TOKEN);render4DResultTable('backupValidation4dHost','Backup Integrity Validation',r);}
+ catch(e){if(host)host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}
+}
+async function runBackupDryRun4D(){
+ const host=$('backupValidation4dHost'),file=$('restoreBackupFile')?.files?.[0];
+ if(!file){if(host)host.innerHTML='<div class="error">Pilih file JSON pada bagian Pulihkan Cadangan terlebih dahulu. Dry-run tidak melakukan restore.</div>';return;}
+ if(file.size>15*1024*1024){if(host)host.innerHTML='<div class="error">Ukuran file melebihi batas UI 15 MB.</div>';return;}
+ if(host)host.innerHTML='<div class="muted">Memvalidasi file JSON tanpa menulis database...</div>';
+ try{let backup;try{backup=JSON.parse(await file.text())}catch(e){throw new Error('JSON tidak valid: '+e.message)}
+ const r=await call('validateBackupDryRun',TOKEN,backup);render4DResultTable('backupValidation4dHost','Restore Dry-Run (Read-Only)',r);}
+ catch(e){if(host)host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}
+}
+async function runFailureInjection4D(){
+ const host=$('failureInjection4dHost');if(!await customConfirm('Failure Injection membuat Spreadsheet sementara, menguji checksum, kegagalan tulis parsial, rollback dan read-back, lalu memindahkan file uji ke Trash. Sheet operasional tidak disentuh; metadata hasil uji dicatat di Audit Log. Lanjutkan?','Failure Injection Terisolasi'))return;
+ if(host)host.innerHTML='<div class="muted">Menjalankan skenario kegagalan pada Spreadsheet sementara...</div>';
+ try{const r=await call('runTahap4DFailureInjectionSuite',TOKEN);render4DResultTable('failureInjection4dHost','Failure Injection & Recovery Verification',r);}
+ catch(e){if(host)host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}
+}
+
+
+
+async function downloadFullBackup(){
+ const btn=$('downloadFullBackupBtn');if(!btn)return;const oldText=btn.textContent;btn.disabled=true;btn.textContent='Menyiapkan cadangan...';
+ try{const backup=await call('exportFullBackup',TOKEN);if(!backup||!backup.data||typeof backup.data!=='object')throw new Error('Data cadangan dari server tidak valid.');
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  const stamp=new Date().toISOString().replace(/[:.]/g,'-').replace('T','_').replace('Z','');a.href=url;a.download='Cadangan_Apotek_'+stamp+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);showToast('Cadangan JSON berhasil diunduh.');
+ }catch(e){customAlert('Gagal mengunduh cadangan: '+(e&&e.message?e.message:e));}finally{const b=$('downloadFullBackupBtn');if(b){b.disabled=false;b.textContent=oldText;}}
+}
+async function restoreFullBackup(){
+ const input=$('restoreBackupFile'),btn=$('restoreFullBackupBtn'),file=input?.files?.[0];
+ if(!file)return customAlert('Pilih berkas cadangan JSON terlebih dahulu.');
+ if(file.size>15*1024*1024)return customAlert('Ukuran berkas maksimal 15 MB. Untuk cadangan yang lebih besar, gunakan pemulihan melalui proses server khusus.');
+ if(!await customConfirm('PERINGATAN: seluruh data operasional yang tercakup dalam cadangan akan menggantikan data saat ini. Proses ini tidak dapat dibatalkan otomatis. Akun pengguna dan sandi tidak diubah. Sistem juga membuat snapshot pra-restore ke Google Drive dan memvalidasi checksum sebelum menulis data. Lanjutkan pemulihan?','Pulihkan Cadangan'))return;
+ const oldText=btn.textContent;btn.disabled=true;btn.textContent='Memulihkan data...';
+ try{
+  let backup;try{backup=JSON.parse(await file.text())}catch(e){throw new Error('Berkas tidak dapat dibaca sebagai JSON yang valid.');}
+  if(!backup||backup.format!=='apotek-full-backup'||![1,2,3].includes(Number(backup.versiFormat))||!backup.data||typeof backup.data!=='object')throw new Error('Format berkas tidak cocok. Pilih JSON yang dibuat oleh fitur Unduh Cadangan Apotek.');
+  const result=await call('importFullBackup',TOKEN,backup);
+  if(!result||!result.ok)throw new Error(result?.message||'Server tidak mengonfirmasi pemulihan.');
+  await refreshData();await renderBackupRestore();
+  const restored=Object.entries(result.restored||{}).filter(([name])=>name!=='USERS').map(([name,count])=>name+': '+count+' baris').join('\n');
+  await customAlert('Pemulihan cadangan berhasil.'+(result.postRestoreVerified?'\nVerifikasi baca ulang seluruh sheet dan jurnal: LULUS.':'')+'\n\n'+restored+'\n\nAkun pengguna dan sandi yang berlaku tetap dipertahankan.');
+ }catch(e){customAlert('Gagal memulihkan cadangan: '+(e&&e.message?e.message:e));}
+ finally{const b=$('restoreFullBackupBtn');if(b){b.disabled=false;b.textContent=oldText;}const f=$('restoreBackupFile');if(f)f.value='';}
+}
+
+</script>

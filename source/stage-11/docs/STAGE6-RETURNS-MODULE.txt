@@ -1,0 +1,55 @@
+STAGE 6 — RETUR PEMBELIAN & RETUR PENJUALAN MODULARIZATION
+
+New module: gas/js_returns.html
+
+Scope extracted from the Stage 5 core without changing function bodies or backend
+payloads:
+
+1) Retur Pembelian
+- renderReturBeli(), syncReturnInvoice(), syncReturnPurchaseProduct(),
+  syncReturnPurchaseBatch()
+- RETURN_PURCHASE_CART, addReturnPurchaseItem(), renderPurchaseReturnCart(),
+  saveReturBeliMulti()
+- showPurchaseReturnDetail(), printPurchaseReturn()
+- openPurchaseReturnFromInvoice(), postPurchaseReturnFromInvoice()
+
+2) Retur Penjualan
+- renderReturJual(), SALE_RETURN_LOOKUP_SEQ, loadSaleReturnItems()
+- RETURN_SALE_CART, addReturnSaleItem(), renderSaleReturnCart(),
+  saveReturJualMulti()
+- openSaleReturnModal(), postSaleReturnFromModal()
+
+Shared transaction infrastructure remains in js_app_core.html:
+- TX_CACHE, TX_FILTERS, loadTx(), renderTxList(), txTableKey(), tx filters
+- global call()/TOKEN/DATA, table()/modal/dialog helpers
+- applyOptimisticStockMutation_(), reconcileMutationInBackground_(),
+  postIntegrityToastText_()
+- purchase/sales list renderers and transaction grouping state
+
+The new module is loaded after js_sales.html and before js_app_core.html. It is a
+classic script to preserve top-level global bindings used by router renderers and
+inline onclick/onchange handlers. The existing global names and DOM IDs are
+preserved. The return carts remain global so the existing logout/session reset
+code can clear them.
+
+Integrity safeguards retained from the source:
+- Purchase returns select the originating invoice and batch; quantity is checked
+  against SisaBatch before posting.
+- Sales returns use the original receipt and batch; the modal calculates remaining
+  returnable quantity using already-posted returns, and validates integer quantities.
+- Both workflows retain savePurchaseReturn/saveSaleReturn API names and payload
+  structures, optimistic stock updates, cache invalidation, and background
+  reconciliation calls.
+- Return printing and detail views retain their original data sources and markup.
+
+Validation performed:
+- Extracted inline JavaScript syntax checked with Node.js.
+- All GAS HTML inline script blocks and the compiled GitHub Pages HTML checked.
+- Include directives expanded in the static build.
+- Duplicate top-level function declarations checked across JS modules.
+- ZIP archive integrity checked.
+
+Not performed:
+- No live Apps Script deployment or browser/backend transaction test was run.
+  Staging verification remains mandatory, especially partial returns, repeat
+  returns, batch limits, concurrent returns, stock reconciliation, and printing.

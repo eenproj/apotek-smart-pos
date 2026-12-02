@@ -1,0 +1,43 @@
+STAGE 4 — TRANSAKSI PEMBELIAN MODULARIZATION
+
+Modul baru: gas/js_purchase.html
+
+Cakupan yang dipindahkan dari js_app_core.html:
+A. Rencana Pembelian
+- renderRencana(), syncRencanaProduct(), saveRencana()
+B. Pesanan Pembelian
+- renderPesananPembelian(), switchPOTab(), renderPOPlans()
+- filter/group selection, detail editing, order submission, delete/cancel workflows
+- renderPOHistory(), filtering, detail expansion, normalizePODate_()
+C. Faktur Pembelian Multi-Item
+- renderPembelian(), fillPurchaseOrderSelect()
+- syncPurchaseOrderForInvoice(), syncPurchasePlan()
+- PURCHASE_CART, addPurchaseItem(), renderPurchaseCart(), savePembelianMulti()
+
+Fitur yang sengaja tetap di core:
+- Retur Pembelian (renderReturBeli/savePurchaseReturn)
+- Helper tabel transaksi bersama (txRowMatches, txFilterBar, loadTx, server pagination)
+- Cache, optimistic stock mutation, rekonsiliasi, refresh/sidebar, dan print helper lintas fitur
+
+Kontrak yang dipertahankan:
+- API backend yang dipanggil oleh workflow pembelian tetap sama, termasuk
+  getProductSearch, savePurchasePlan, getPurchasePlanOptions, getPurchaseOrderOptions,
+  updatePurchasePlanQty, deletePurchasePlan, createPurchaseOrder, cancelPurchaseOrder, savePurchase.
+- DOM ID dan inline handlers dipertahankan persis seperti pada source sebelumnya.
+- Global state PO_PLAN_OPTIONS, PO_SELECTED, PO_PLAN_GROUPS, PO_HISTORY_ROWS,
+  PURCHASE_PLAN_OPTIONS, PURCHASE_ORDER_OPTIONS, PURCHASE_CART tetap global lexical state.
+- window._purchasePlan dan window._selectedPurchaseOrder tetap digunakan.
+- printPurchaseOrder() yang tetap berada di core masih dapat memanggil renderPOHistory().
+- Payload savePurchase, applyOptimisticStockMutation_(), dan
+  reconcileMutationInBackground_() tidak diubah.
+
+Urutan include: dashboard -> product -> purchase -> app_core. Modul pembelian wajib
+dimuat sebelum core karena router memetakan renderRencana/renderPesananPembelian/renderPembelian,
+proses reset sesi mengosongkan PURCHASE_PLAN_OPTIONS, dan helper cetak surat pesanan memanggil
+renderPOHistory.
+
+Retur Pembelian tidak dipindahkan pada tahap ini karena merupakan alur retur tersendiri
+dengan keranjang dan API savePurchaseReturn terpisah.
+
+Validasi: syntax check semua inline script, pemeriksaan deklarasi/fungsi/DOM ID, dan ZIP integrity.
+Validasi statis tidak menggantikan uji langsung di staging dengan data tenant uji.

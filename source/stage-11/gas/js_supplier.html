@@ -1,0 +1,16 @@
+<!-- Stage 10: Supplier management UI. -->
+<script>
+function renderSupplier(){
+ const a=DATA.master.supplier;
+ $('view').innerHTML=`<div class="toolbar"><button class="btn primary" onclick="supplierForm()">+ Tambah Supplier</button></div><div class="section">${table(['ID Supplier','Nama','Kontak','Telepon','Alamat','Email','Status','Aksi'],a.map(x=>`<tr><td>${esc(x.IDSupplier)}</td><td>${esc(x.Nama)}</td><td>${esc(x.Kontak)}</td><td>${esc(x.Telepon)}</td><td>${esc(x.Alamat)}</td><td>${esc(x.Email)}</td><td>${x.Status}</td><td><button class="btn sm" onclick='supplierForm(${JSON.stringify(x)})' title="Edit" aria-label="Edit" type="button">${apotekSvg('edit')}</button> <button class="btn sm danger" onclick="delMaster('supplier','${x.ID}')" title="Hapus" aria-label="Hapus" type="button">🗑️</button></td></tr>`))}</div>`;
+}
+function supplierForm(x={}){
+ openModal(x.ID?'Edit Supplier':'Tambah Supplier',`<div class="form-grid">
+ <div><label>ID Supplier</label><input id="sID" value="${esc(x.IDSupplier||'')}"></div><div><label>Nama Supplier</label><input id="sNama" value="${esc(x.Nama||'')}"></div><div><label>Kontak</label><input id="sKontak" value="${esc(x.Kontak||'')}"></div>
+ <div><label>Telepon</label><input id="sTel" value="${esc(x.Telepon||'')}"></div><div><label>Email</label><input id="sEmail" value="${esc(x.Email||'')}"></div><div><label>Status</label><select id="sStatus"><option>AKTIF</option><option ${x.Status==='NONAKTIF'?'selected':''}>NONAKTIF</option></select></div>
+ <div class="full"><label>Alamat</label><textarea id="sAlamat">${esc(x.Alamat||'')}</textarea></div><div class="full">${formButton('Simpan','saveSupplier()')}</div></div>`);
+ window._edit=x;
+}
+async function saveSupplier(){try{let x=window._edit||{};await call('saveMaster',TOKEN,'supplier',{ID:x.ID||'',IDSupplier:$('sID').value,Nama:$('sNama').value,Kontak:$('sKontak').value,Telepon:$('sTel').value,Alamat:$('sAlamat').value,Email:$('sEmail').value,Status:$('sStatus').value});closeModal();await refreshAfterMutation_(['supplier']);renderSupplier();showToast('Supplier tersimpan')}catch(e){customAlert(e.message)}}
+
+</script>

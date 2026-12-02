@@ -1,0 +1,194 @@
+<!-- Stage 6 — Purchase & Sales Returns Modularization -->
+<script>
+/*
+ * Return workflows extracted intact from the Stage 5 shared core.
+ * This is a classic script: global names intentionally remain available to
+ * router renderers, inline event handlers, and transaction list actions.
+ * Shared services (call, DATA, TOKEN, TX_CACHE, loadTx, table, openModal,
+ * applyOptimisticStockMutation_, reconcileMutationInBackground_) remain in core.
+ */
+async function renderReturBeli(){
+ RETURN_PURCHASE_CART=[];
+ $('view').innerHTML=`<div class="card"><h3>Retur Pembelian</h3><div class="form-grid">
+ <div><label>Tanggal Retur</label><input id="rbTanggal" type="date" value="${dateInput()}"></div>
+ <div><label>No. Retur</label><input id="rbNoRetur" placeholder="Otomatis jika dikosongkan"></div>
+ <div><label>Nomor Faktur Pembelian</label><select id="rbNoFaktur"><option value="">Memuat Faktur Pembelian...</option></select></div>
+ <div class="full"><label>Cari Produk / Barcode dari Faktur</label><select id="rbProdukInvoice" disabled><option value="">Pilih Nomor Faktur terlebih dahulu</option></select></div>
+ <div><label>Supplier</label><input id="rbSupplierNama" readonly><input id="rbSupplier" type="hidden"></div>
+ <div><label>Batch dari Faktur</label><select id="rbBatch"><option value="">Pilih produk</option></select></div>
+ <div><label>Qty Retur</label><input id="rbQty" type="number" min="1"></div><div><label>Harga Beli</label><input id="rbHarga" type="number" min="0"></div>
+ <div class="full"><div id="rbInvoiceInfo" class="muted"></div></div><div class="full"><label>Alasan Retur</label><textarea id="rbAlasan"></textarea></div>
+ <div class="full">${formButton('+ Tambah Item','addReturnPurchaseItem()')}</div></div><div id="rbCart"></div><br>${formButton('POSTING RETUR','saveReturBeliMulti()')}</div>
+ <div id="returBeliFilter"></div><div class="section" id="rbList"></div>`;
+ $('returBeliFilter').innerHTML=txFilterBar('returBeli');
+ await loadTx('purchaseReturn','rbList',['NoRetur','Tanggal','NoFaktur','ProdukID','SupplierID','NoBatch','Qty','Expired','HargaBeli','Total','Alasan'],'returBeli');
+ renderPurchaseReturnCart();
+ try{
+   PURCHASE_INVOICE_OPTIONS=await call('getPurchaseInvoiceOptions',TOKEN)||[];
+   const grouped={};PURCHASE_INVOICE_OPTIONS.forEach(x=>{if(!x.NoFaktur)return;(grouped[x.NoFaktur]||(grouped[x.NoFaktur]={NoFaktur:x.NoFaktur,Tanggal:x.Tanggal,SupplierID:x.SupplierID,SupplierNama:x.SupplierNama,items:[]})).items.push(x)});
+   window._rbInvoiceGroups=grouped;
+   $('rbNoFaktur').innerHTML='<option value="">Pilih Nomor Faktur</option>'+Object.values(grouped).map(g=>`<option value="${esc(g.NoFaktur)}">${esc(g.NoFaktur)} — ${esc(g.SupplierNama)} — ${esc(g.Tanggal)}</option>`).join('');
+   $('rbNoFaktur').onchange=syncReturnInvoice;
+ }catch(e){$('rbNoFaktur').innerHTML='<option value="">Gagal memuat faktur</option>';customAlert(e.message)}
+}
+function syncReturnInvoice(){
+ const no=$('rbNoFaktur').value,g=(window._rbInvoiceGroups||{})[no],el=$('rbProdukInvoice');window._rbSelectedInvoice=no;
+ if(!g){el.innerHTML='<option value="">Pilih Nomor Faktur terlebih dahulu</option>';el.disabled=true;$('rbSupplier').value='';$('rbSupplierNama').value='';$('rbBatch').innerHTML='<option value="">Pilih produk</option>';return;}
+ $('rbSupplier').value=g.SupplierID;$('rbSupplierNama').value=g.SupplierNama;el.disabled=false;
+ el.innerHTML='<option value="">Pilih Produk / Barcode</option>'+g.items.map(x=>`<option value="${esc(x.ProdukID)}">${esc(x.KodeProduk)} — ${esc(x.NamaProduk)} | Barcode: ${esc(x.Barcode||'-')} | Batch: ${esc(x.NoBatch)} | Sisa: ${x.SisaBatch}</option>`).join('');
+ el.onchange=syncReturnPurchaseProduct;$('rbInvoiceInfo').textContent=`Faktur: ${g.NoFaktur} | Tanggal: ${g.Tanggal} | Supplier: ${g.SupplierNama}`;
+}
+function syncReturnPurchaseProduct(){
+ const no=$('rbNoFaktur').value,pid=$('rbProdukInvoice').value,g=(window._rbInvoiceGroups||{})[no];
+ const rows=(g?.items||[]).filter(x=>String(x.ProdukID)===String(pid)&&x.SisaBatch>0&&x.NoBatch);const p=rows[0];window._rbProduct=p||null;
+ if(!p){$('rbBatch').innerHTML='<option value="">Tidak ada batch yang dapat diretur</option>';return;}
+ $('rbSupplier').value=p.SupplierID;$('rbSupplierNama').value=p.SupplierNama;$('rbHarga').value=p.HargaBeli;
+ $('rbBatch').innerHTML='<option value="">Pilih Batch</option>'+rows.map(x=>`<option value="${esc(x.invoiceID+'|'+x.NoBatch)}">${esc(x.NoBatch)} | Sisa ${x.SisaBatch} | Exp ${esc(x.Expired)}</option>`).join('');$('rbBatch').onchange=syncReturnPurchaseBatch;
+}
+function syncReturnPurchaseBatch(){const b=$('rbBatch').value;if(!b)return;const parts=b.split('|'),invoiceID=parts.shift(),batchNo=parts.join('|'),inv=PURCHASE_INVOICE_OPTIONS.find(x=>String(x.invoiceID)===String(invoiceID)&&String(x.NoBatch)===String(batchNo));if(inv){window._rbProduct=inv;$('rbSupplier').value=inv.SupplierID;$('rbSupplierNama').value=inv.SupplierNama;$('rbHarga').value=inv.HargaBeli;$('rbInvoiceInfo').textContent=`Faktur: ${inv.NoFaktur} | Tanggal Faktur: ${inv.Tanggal} | Batch: ${inv.NoBatch}`;}}
+let RETURN_PURCHASE_CART=[];
+function addReturnPurchaseItem(){
+ const p=window._rbProduct,b=$('rbBatch').value,noFaktur=$('rbNoFaktur').value;if(!p||!b||!noFaktur)return customAlert('Pilih Nomor Faktur, produk, dan batch terlebih dahulu.');
+ const parts=b.split('|'),invoiceID=parts.shift(),batchNo=parts.join('|'),inv=PURCHASE_INVOICE_OPTIONS.find(x=>String(x.invoiceID)===String(invoiceID)&&String(x.NoBatch)===String(batchNo));if(!inv)return customAlert('Batch tidak ditemukan pada faktur.');
+ const qty=Number($('rbQty').value),x={ProdukID:inv.ProdukID,NamaProduk:inv.NamaProduk,SupplierID:inv.SupplierID,SupplierNama:inv.SupplierNama,NoFaktur:noFaktur,NoPesanan:inv.NoPesanan||'',NoBatch:inv.NoBatch,Qty:qty,HargaBeli:Number($('rbHarga').value||inv.HargaBeli),Alasan:$('rbAlasan').value,SatuanID:inv.SatuanID,Expired:inv.Expired,InvoiceID:inv.invoiceID};
+ if(qty<=0)return customAlert('Qty retur wajib lebih dari 0.');if(qty>Number(inv.SisaBatch||0))return customAlert('Qty retur melebihi sisa stok batch.');
+ if(RETURN_PURCHASE_CART.some(z=>String(z.InvoiceID)===String(x.InvoiceID)&&String(z.NoBatch)===String(x.NoBatch)))return customAlert('Batch ini sudah ditambahkan ke keranjang.');
+ RETURN_PURCHASE_CART.push(x);$('rbProdukInvoice').value='';$('rbBatch').innerHTML='<option value="">Pilih produk</option>';$('rbQty').value='';$('rbHarga').value='';$('rbAlasan').value='';window._rbProduct=null;renderPurchaseReturnCart();
+}
+function renderPurchaseReturnCart(){$('rbCart').innerHTML=table(['Produk','Supplier','Batch','Qty','Harga','Subtotal','Alasan','Aksi'],RETURN_PURCHASE_CART.map((x,i)=>`<tr><td>${esc(x.NamaProduk)}</td><td>${esc(x.SupplierNama||'')}</td><td>${esc(x.NoBatch)}</td><td>${x.Qty}</td><td>${money(x.HargaBeli)}</td><td>${money(x.Qty*x.HargaBeli)}</td><td>${esc(x.Alasan)}</td><td><button class="btn sm danger" onclick="RETURN_PURCHASE_CART.splice(${i},1);renderPurchaseReturnCart()" title="Hapus" aria-label="Hapus" type="button">🗑️</button></td></tr>`))}
+async function saveReturBeliMulti(){
+ if(!RETURN_PURCHASE_CART.length)return customAlert('Tambahkan item retur.');
+ const btn=document.querySelector('#view button[onclick="saveReturBeliMulti()"]');if(btn){btn.disabled=true;btn.dataset.oldText=btn.textContent;btn.textContent='MEMPROSES...';}
+ try{const payload={tanggal:$('rbTanggal').value,noRetur:$('rbNoRetur').value.trim(),noFaktur:$('rbNoFaktur').value,items:RETURN_PURCHASE_CART.map(x=>({...x}))};const r=await call('savePurchaseReturn',TOKEN,payload);applyOptimisticStockMutation_('purchaseReturn',r,payload);RETURN_PURCHASE_CART=[];void reconcileMutationInBackground_(['purchaseReturn','stock']);renderReturBeli();showToast('Retur '+r.noRetur+' berhasil diposting. Total: '+money(r.total||0)+postIntegrityToastText_(r));}
+ catch(e){customAlert('Gagal posting retur pembelian: '+(e.message||e));if(btn){btn.disabled=false;btn.textContent=btn.dataset.oldText||'POSTING RETUR';}}
+}
+function showPurchaseReturnDetail(noRetur){const rows=(TX_CACHE.purchaseReturn||[]).filter(x=>String(x.NoRetur||'')===String(noRetur));if(!rows.length)return customAlert('Rincian retur tidak ditemukan.');const ps=DATA.master.produk||[],ss=DATA.master.supplier||[];const items=rows.map(x=>{const p=ps.find(y=>String(y.ID)===String(x.ProdukID))||{},s=ss.find(y=>String(y.ID)===String(x.SupplierID))||{};return `<tr><td>${esc(p.KodeProduk||'')}</td><td>${esc(p.NamaProduk||x.ProdukID)}</td><td>${esc(x.NoBatch||'')}</td><td>${Number(x.Qty||0)}</td><td>${money(x.HargaBeli||0)}</td><td>${money(x.Total||Number(x.Qty||0)*Number(x.HargaBeli||0))}</td><td>${esc(x.Alasan||'')}</td></tr>`;});const total=rows.reduce((n,x)=>n+Number(x.Total||0),0);openModal('Detail Retur Pembelian',`<div class="muted">No. Retur: <b>${esc(noRetur)}</b> | Tanggal: <b>${esc(rows[0].Tanggal||'')}</b> | Faktur: <b>${esc(rows[0].NoFaktur||'')}</b></div>${table(['Kode Produk','Produk','Batch','Qty','Harga @','Subtotal','Alasan'],items)}<h3 style="text-align:right">Total: ${money(total)}</h3>`)}
+async function printPurchaseReturn(noRetur){try{const d=await call('getPurchaseReturnPrintData',TOKEN,noRetur);const escP=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const rows=d.items.map((x,i)=>`<tr><td>${escP(x.Produk)}${x.NoBatch?`<div class="small">Batch: ${escP(x.NoBatch)}</div>`:''}</td><td class="num">${x.Qty}</td><td>${escP(x.Satuan)}</td><td class="num">${money(x.Harga)}</td><td class="num">${money(x.Subtotal)}</td></tr>`).join('');const logo=d.profile.logoData?`<img class="logo" src="${d.profile.logoData}">`:'';const w=window.open('','_blank','width=1000,height=900');if(!w)return customAlert('Izinkan pop-up untuk mencetak blanko retur.');w.document.write(`<!doctype html><html><head><title>Retur Pembelian ${escP(d.NoRetur)}</title></head><body><div class="top"><h2>RETUR PEMBELIAN</h2>${logo}</div><div class="meta"><div><div class="line"><span class="label">Nomor Retur</span>: ${escP(d.NoRetur)}</div><div class="line"><span class="label">Tanggal</span>: ${escP(d.Tanggal)}</div><div class="line"><span class="label">Kepada</span>: ${escP(d.Supplier)}</div><div class="line"><span class="label">Up.</span>: ${escP(d.Kontak||d.Telepon)}</div><div class="line"><span class="label">Alamat</span>: ${escP(d.AlamatSupplier)}</div></div><div><div class="line"><span class="label">Nomor Faktur</span>: ${escP(d.NoFaktur)}</div><div class="line"><span class="label">Tanggal Faktur</span>: ${escP(d.TanggalFaktur)}</div><div class="line"><span class="label">Term</span>: Cash/Tunai</div></div></div><table><thead><tr><th>Produk</th><th>Qty</th><th>Satuan</th><th>Harga @</th><th>Sub Total</th></tr></thead><tbody>${rows}</tbody></table><div class="words"><b>Terbilang:</b> ${escP(d.Terbilang)}</div><div class="totals"><div><span>Total</span><b>${money(d.total)}</b></div><div><span>Pajak (${d.taxPercent}%)</span><b>${money(d.totalPajak)}</b></div><div class="grand"><span>Grand Total</span><b>${money(d.grandTotal)}</b></div></div><div class="bottom"><div></div><div class="sign"><b>${escP(d.profile.namaApotek)}</b><div style="height:65px"></div><b><u>${escP(d.profile.apotekerNama)}</u></b><div>Penanggung Jawab Apotek</div></div></div><div class="note"><b>Catatan:</b> Barang dikembalikan karena ${escP(d.Alasan||'-')}</div><script>window.onload=()=>window.print();<\/script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</body></html>`);w.document.close();}catch(e){customAlert('Gagal mencetak retur: '+(e.message||e));}}
+async function renderReturJual(){
+ $('view').innerHTML=`<div class="card"><h3>Retur Penjualan Multi-Item + Batch</h3><div class="form-grid"><div><label>Tanggal</label><input id="rjTanggal" type="date" value="${dateInput()}"></div><div><label>No. Struk Asal</label><input id="rjStruk" onblur="loadSaleReturnItems()"></div>
+ <div><label>Produk</label>${commonProductSelect('rjProduk')}</div><div><label>Batch Asal</label><select id="rjBatch"><option>Pilih produk/no struk</option></select></div><div><label>Qty</label><input id="rjQty" type="number" min="1"></div><div><label>Pelanggan</label><input id="rjCustomer" value="Umum"></div><div class="full"><label>Alasan</label><textarea id="rjAlasan"></textarea></div><div class="full">${formButton('+ Tambah Item','addReturnSaleItem()')}</div></div><div id="rjCart"></div><br>${formButton('POSTING RETUR','saveReturJualMulti()')}</div><div id="returJualFilter"></div><div class="section" id="rjList"></div>`;
+ $('rjProduk').onchange=loadSaleReturnItems;$('returJualFilter').innerHTML=txFilterBar('returJual');loadTx('salesReturn','rjList',['Tanggal','NoStruk','ProdukID','NoBatch','Qty','Total','Customer','Alasan'],'returJual');renderSaleReturnCart();
+}
+let SALE_RETURN_LOOKUP_SEQ=0;
+async function loadSaleReturnItems(){const no=$('rjStruk').value.trim(),pid=$('rjProduk').value;if(!no||!pid)return;const seq=++SALE_RETURN_LOOKUP_SEQ;try{const result=await call('getSaleReturnEligibility',TOKEN,no,pid);if(seq!==SALE_RETURN_LOOKUP_SEQ||CURRENT_PAGE!=='returJual')return;$('rjBatch').innerHTML=(result?.batches||[]).map(x=>`<option value="${esc(x.NoBatch)}">${esc(x.NoBatch)} | dapat diretur ${x.QtyDapatDiretur}</option>`).join('')||'<option value="">Tidak ada batch</option>';}catch(e){showToast('Gagal memuat batch retur: '+(e.message||e),'error')}}
+let RETURN_SALE_CART=[];
+function addReturnSaleItem(){const pid=$('rjProduk').value,b=$('rjBatch').value;if(!pid||!b)return customAlert('Pilih produk dan batch.');const p=DATA.master.produk.find(x=>x.ID===pid),x={ProdukID:pid,NamaProduk:p.NamaProduk,NoBatch:b,Qty:Number($('rjQty').value),Customer:$('rjCustomer').value,Alasan:$('rjAlasan').value};if(x.Qty<=0)return customAlert('Qty tidak valid.');RETURN_SALE_CART.push(x);renderSaleReturnCart()}
+function renderSaleReturnCart(){$('rjCart').innerHTML=table(['Produk','Batch','Qty','Customer','Alasan','Aksi'],RETURN_SALE_CART.map((x,i)=>`<tr><td>${esc(x.NamaProduk)}</td><td>${esc(x.NoBatch)}</td><td>${x.Qty}</td><td>${esc(x.Customer)}</td><td>${esc(x.Alasan)}</td><td><button class="btn sm danger" onclick="RETURN_SALE_CART.splice(${i},1);renderSaleReturnCart()" title="Hapus" aria-label="Hapus" type="button">🗑️</button></td></tr>`))}
+async function saveReturJualMulti(){
+ if(!RETURN_SALE_CART.length)return customAlert('Tambahkan item retur.');
+ const noStruk=$('rjStruk').value.trim();
+ if(!noStruk)return customAlert('No. Struk Asal wajib diisi.');
+ const btn=document.querySelector('#view button[onclick="saveReturJualMulti()"]');
+ if(btn){btn.disabled=true;btn.dataset.oldText=btn.textContent;btn.textContent='MEMPROSES...';}
+ try{
+   const payload={tanggal:$('rjTanggal').value,noStruk,items:RETURN_SALE_CART.map(x=>({...x}))};
+   const r=await call('saveSaleReturn',TOKEN,payload);
+   applyOptimisticStockMutation_('saleReturn',r,payload);
+   RETURN_SALE_CART=[];
+   void reconcileMutationInBackground_(['salesReturn','stock']);
+   renderReturJual();
+   showToast('Retur penjualan berhasil diposting. Total: '+money(r.total||0)+postIntegrityToastText_(r));
+ }catch(e){
+   customAlert('Gagal posting retur penjualan: '+(e.message||e));
+   if(btn){btn.disabled=false;btn.textContent=btn.dataset.oldText||'POSTING RETUR';}
+ }
+}
+// Retur langsung dari baris Faktur Pembelian. Pilihan dan batas qty mengikuti batch yang masih dapat diretur.
+async function openPurchaseReturnFromInvoice(index){
+ const g=(window._purchaseInvoiceGroups||[])[index];if(!g)return customAlert('Data faktur tidak ditemukan. Muat ulang tabel lalu coba kembali.');
+ try{
+  const options=await call('getPurchaseInvoiceOptions',TOKEN);
+  const source=(options||[]).filter(x=>String(x.NoFaktur)===String(g.NoFaktur)&&String(x.SupplierID)===String(g.SupplierID)&&Number(x.SisaBatch||0)>0);
+  const byInvoice=new Map(source.map(x=>[String(x.invoiceID),x]));
+  const ps=DATA.master.produk||[];
+  const items=g.items.map((x,i)=>{
+   const opt=byInvoice.get(String(x.ID));if(!opt)return null;
+   const p=ps.find(z=>String(z.ID)===String(x.ProdukID))||{};
+   return {...opt,NamaProduk:p.NamaProduk||x.NamaProduk||opt.NamaProduk||x.ProdukID,returIndex:i};
+  }).filter(Boolean);
+  if(!items.length)return customAlert('Tidak ada item/batch pada faktur ini yang masih dapat diretur.');
+  const body=`<div class="muted" style="margin-bottom:12px">Nomor Faktur: <b>${esc(g.NoFaktur)}</b> · Supplier: <b>${esc((DATA.master.supplier||[]).find(x=>String(x.ID)===String(g.SupplierID))?.Nama||g.SupplierID||'')}</b><br>Isi kuantitas retur untuk produk yang akan dikembalikan. Baris dengan qty 0 akan dilewati.</div>
+   <div class="form-grid" style="margin-bottom:12px"><div><label>Tanggal Retur</label><input id="invoiceReturnDate" type="date" value="${dateInput()}"></div><div><label>No. Retur (opsional)</label><input id="invoiceReturnNo" placeholder="Dibuat otomatis"></div></div>
+   <div class="table-wrap"><table class="table"><thead><tr><th>Produk</th><th>Batch</th><th>Qty Faktur</th><th>Sisa dapat diretur</th><th>Qty Retur</th><th>Alasan</th></tr></thead><tbody>${items.map((x,i)=>`<tr><td>${esc(x.NamaProduk)}<div class="muted">${esc(x.KodeProduk||'')}</div></td><td>${esc(x.NoBatch)}</td><td>${Number(x.QtyFaktur||0)}</td><td>${Number(x.SisaBatch||0)}</td><td><input id="invoiceReturnQty_${i}" type="number" min="0" max="${Number(x.SisaBatch||0)}" step="1" value="0" style="width:85px" aria-label="Qty retur ${esc(x.NamaProduk)}"></td><td><input id="invoiceReturnReason_${i}" placeholder="Alasan retur" style="min-width:140px"></td></tr>`).join('')}</tbody></table></div>
+   <div class="toolbar" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" onclick="closeModal()">Batal</button><button type="button" class="btn primary" onclick="postPurchaseReturnFromInvoice(${index})">Posting Retur</button></div>`;
+  window._activePurchaseReturnModal={index,invoiceNo:g.NoFaktur,items};
+  openModal('Retur Pembelian · '+g.NoFaktur,body);
+ }catch(e){customAlert('Gagal memuat item retur: '+(e.message||e));}
+}
+async function postPurchaseReturnFromInvoice(index){
+ const state=window._activePurchaseReturnModal,g=(window._purchaseInvoiceGroups||[])[index];
+ if(!state||!g||state.index!==index)return customAlert('Data faktur retur tidak ditemukan. Silakan buka ulang modal.');
+ const items=[];
+ for(let i=0;i<state.items.length;i++){
+  const x=state.items[i],qty=Number($('invoiceReturnQty_'+i)?.value||0);
+  if(!Number.isInteger(qty)||qty<0)return customAlert('Qty retur harus bilangan bulat nol atau lebih.');
+  if(qty>Number(x.SisaBatch||0))return customAlert('Qty retur '+x.NamaProduk+' melebihi sisa yang dapat diretur ('+x.SisaBatch+').');
+  if(qty>0)items.push({ProdukID:x.ProdukID,SupplierID:x.SupplierID,NoFaktur:state.invoiceNo,NoBatch:x.NoBatch,Qty:qty,HargaBeli:Number(x.HargaBeli||0),SatuanID:x.SatuanID,Expired:x.Expired,NoPesanan:x.NoPesanan||'',Alasan:$('invoiceReturnReason_'+i)?.value||''});
+ }
+ if(!items.length)return customAlert('Masukkan Qty Retur minimal pada satu produk.');
+ const btn=document.querySelector('#modalBody button[onclick^="postPurchaseReturnFromInvoice"]');if(btn){btn.disabled=true;btn.textContent='MEMPROSES...';}
+ try{
+  const payload={tanggal:$('invoiceReturnDate')?.value||dateInput(),noRetur:$('invoiceReturnNo')?.value?.trim()||'',noFaktur:state.invoiceNo,items};
+  const r=await call('savePurchaseReturn',TOKEN,payload);
+  applyOptimisticStockMutation_('purchaseReturn',r,payload);
+  closeModal();window._activePurchaseReturnModal=null;delete TX_CACHE.purchase;delete TX_CACHE.purchaseReturn;
+  void reconcileMutationInBackground_(['purchaseReturn','stock']);
+  if(CURRENT_PAGE==='pembelian')await renderPembelian();
+  showToast('Retur '+r.noRetur+' berhasil diposting. Total: '+money(r.total||0)+'. Tercatat pada menu Retur Pembelian.');
+ }catch(e){customAlert('Gagal posting retur pembelian: '+(e.message||e));if(btn){btn.disabled=false;btn.textContent='Posting Retur';}}
+}
+async function openSaleReturnModal(index){
+ const g=(window._salesGrouped||[])[index];if(!g)return customAlert('Transaksi tidak ditemukan.');
+ if(!g.items.some(x=>String(x.Status||'').toUpperCase()==='POSTED'))return customAlert('Transaksi ini tidak berstatus POSTED.');
+ try{
+  const returns=await call('getTransactions',TOKEN,'salesReturn');
+  const products=DATA?.master?.produk||[];
+  const rows=g.items.map((x,i)=>{
+   const p=products.find(z=>String(z.ID)===String(x.ProdukID))||{};
+   const sold=Number(x.Qty||0);
+   const already=(returns||[]).filter(r=>String(r.NoStruk)===String(g.NoStruk)&&String(r.ProdukID)===String(x.ProdukID)&&String(r.NoBatch||'')===String(x.NoBatch||'')&&String(r.Status||'').toUpperCase()==='POSTED').reduce((n,r)=>n+Number(r.Qty||0),0);
+   const available=Math.max(0,sold-already);
+   return {row:x,product:p,sold,already,available,index:i};
+  });
+  const body=`<div class="muted" style="margin-bottom:12px">No. Struk: <b>${esc(g.NoStruk||'')}</b> &nbsp; | &nbsp; Pelanggan: <b>${esc(g.Customer||'Umum')}</b></div>
+   <div class="form-grid"><div><label>Tanggal Retur</label><input id="saleReturnDate" type="date" value="${dateInput()}"></div><div><label>No. Struk Asal</label><input value="${esc(g.NoStruk||'')}" readonly></div></div>
+   <p class="muted">Masukkan Qty Retur pada produk yang dikembalikan. Baris produk mengikuti detail transaksi terpilih.</p>
+   <div class="table-wrap"><table class="table"><thead><tr><th>Produk</th><th>No. Batch</th><th>Qty Terjual</th><th>Sisa Bisa Diretur</th><th>Qty Retur</th><th>Alasan</th></tr></thead><tbody>${rows.map(d=>`<tr><td>${esc(d.product.NamaProduk||d.row.ProdukID||'Produk')}<div class="muted">${esc(d.product.KodeProduk||d.row.ProdukID||'')}</div></td><td>${esc(d.row.NoBatch||'—')}</td><td>${d.sold}</td><td>${d.available}</td><td><input id="saleReturnQty_${d.index}" type="number" min="0" max="${d.available}" step="1" value="0" ${d.available<=0||!d.row.NoBatch?'disabled':''} style="width:88px" aria-label="Qty retur ${esc(d.product.NamaProduk||'produk')}"></td><td><input id="saleReturnReason_${d.index}" placeholder="Alasan retur" ${d.available<=0||!d.row.NoBatch?'disabled':''}></td></tr>`).join('')}</tbody></table></div>
+   <div class="toolbar" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" onclick="closeModal()">Batal</button><button type="button" class="btn primary" onclick="postSaleReturnFromModal(${index})">Posting Retur</button></div>`;
+  openModal('Retur Penjualan',body);
+ }catch(e){customAlert('Tidak dapat membuka form retur: '+(e.message||e));}
+}
+async function postSaleReturnFromModal(index){
+ const g=(window._salesGrouped||[])[index];if(!g)return customAlert('Transaksi tidak ditemukan.');
+ const items=[];
+ for(let i=0;i<g.items.length;i++){
+  const x=g.items[i],qty=Number($('saleReturnQty_'+i)?.value||0);
+  if(!Number.isFinite(qty)||qty<0||!Number.isInteger(qty))return customAlert('Qty retur harus bilangan bulat nol atau lebih.');
+  if(qty>0){if(!x.NoBatch)return customAlert('Batch asal tidak tersedia untuk salah satu produk. Retur tidak dapat diproses.');items.push({ProdukID:x.ProdukID,NoBatch:x.NoBatch,Qty:qty,Customer:g.Customer||'Umum',Alasan:$('saleReturnReason_'+i)?.value||''});}
+ }
+ if(!items.length)return customAlert('Masukkan Qty Retur minimal pada satu produk.');
+ const btn=document.querySelector('#modalBody button[onclick^="postSaleReturnFromModal"]');if(btn){btn.disabled=true;btn.textContent='MEMPROSES...';}
+ try{const payload={tanggal:$('saleReturnDate')?.value||dateInput(),noStruk:g.NoStruk,items};const res=await call('saveSaleReturn',TOKEN,payload);applyOptimisticStockMutation_('saleReturn',res,payload);closeModal();delete TX_CACHE.sales;delete TX_CACHE.salesReturn;void reconcileMutationInBackground_(['salesReturn','stock']);await renderPenjualan();showToast('Retur penjualan berhasil diposting. Total: '+money(res.total||0));}
+ catch(e){if(btn){btn.disabled=false;btn.textContent='Posting Retur';}customAlert('Gagal posting retur: '+(e.message||e));}
+}
+
+</script>

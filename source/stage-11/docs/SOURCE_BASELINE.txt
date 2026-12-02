@@ -1,0 +1,8 @@
+Source HTML: app(20261127-065832).html
+Bytes: 1090460
+Lines: 13149
+Source backend: Code(20261127-042137).gs
+Bytes: 827222
+Lines: 12262
+CSS blocks extracted: 105
+Inline scripts extracted: 6

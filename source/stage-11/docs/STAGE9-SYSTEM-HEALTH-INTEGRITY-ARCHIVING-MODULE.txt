@@ -1,0 +1,17 @@
+STAGE 9 — SYSTEM HEALTH, DATA INTEGRITY & ARCHIVING MODULARIZATION
+
+Baseline: Stage 8 APOTEK_SMART_POS_MODULAR_PWA package.
+
+New modules:
+- js_integrity.html: Integrity Diagnosis & Repair Engine, tenant selection, scan result rendering, repair planning/execution UI, stock reconciliation and recovery-related integrity controls. State declarations are colocated with this module.
+- js_audit.html: Audit Log activity, filters, transaction integrity check UI, retention settings, audit backup history, download/delete/restore handlers. Audit state is colocated with this module.
+- js_backup.html: Backup & Restore page, automatic backup status/actions, batch stock integrity, spreadsheet capacity checks, read-only stress test, backup validation, restore dry-run, failure injection, and full JSON backup import/export UI.
+- js_archiving.html: Data Archiving status, retention settings, switch UI, and manual archive execution.
+
+Existing js_system_health_integrity.html remains the System Health & Integrity dashboard module from the earlier baseline. It was not duplicated or rewritten. The new integrity module contains the separate Integrity Diagnosis & Repair Engine that was previously embedded in the core.
+
+Load order in gas/index.html: feature modules are included before js_app_core.html; js_system_health_integrity.html and js_integrity_interaction.html remain after core as in the baseline. This preserves global function availability and existing inline handlers.
+
+Backend Code.gs, Apps Script API names/payloads, spreadsheet schema, tenant routing, backup formats, repair safety gates, audit retention semantics and archive behavior were not changed. This stage only relocates existing client-side code and state declarations.
+
+Validation performed: source boundary assertions, function-name inventory comparison, JavaScript syntax checks for extracted script blocks and compiled static index, include expansion check, duplicate function-name scan for newly introduced collisions, service-worker cache version check, and ZIP integrity. No live Apps Script deployment, Drive permission, tenant data, trigger, restore, repair, or archive execution was performed. Staging tests remain mandatory, especially restore dry-run, failure injection on temporary spreadsheet, tenant isolation, audit retention, and archive continuation.

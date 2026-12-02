@@ -1,0 +1,46 @@
+STAGE 5 — SALES & CASHIER MODULARIZATION
+
+New module: gas/js_sales.html
+
+Extracted as an intact block from js_app_core.html:
+- renderKasirRecentOnly(), renderKasir(), cashier product option cache
+- recent transaction loading, detail and receipt reprint
+- dropdown product selection and prescription field controls
+- addCart(), changeCartQty()
+- expired-cart recovery flow
+- optimized cart row rendering, summary and delegated cart actions
+- cash payment modal, payment completion, sale posting and checkout
+- ReceiptDataBuilder, ReceiptRenderer, ReceiptPrintController and compatibility wrappers
+- renderPenjualan()
+
+Intentional shared services left in js_app_core.html:
+- global CART/session/tenant state and generic call()/mutation infrastructure
+- offline sales queue and synchronization lifecycle
+- cache-first product resolution and stock/price validation (Stage D1–D4 lineage)
+- unified barcode dispatch, scanner session lifecycle, camera/HID bridge integration
+- cross-menu transaction filters, sales notifications, and sales list/detail actions (return modal workflows moved in Stage 6)
+- normalizePaymentMethod(), used by sales list, returns, and shared transaction views
+
+Load order in gas/index.html:
+js_dashboard → js_product → js_purchase → js_sales → js_app_core → remaining modules.
+The sales module is loaded before core because router initialization and shared
+callbacks must see renderKasir()/renderPenjualan() and receipt wrappers.
+
+Compatibility policy:
+- Existing global function names, state variables, DOM IDs and inline event handlers are retained.
+- No backend API signatures or transaction payload structures were changed.
+- Offline queue, exactly-once barcode/cart commit protections, and scanner/bridge
+  code remain in core to avoid splitting shared lifecycle logic across modules.
+- Receipt engine remains with the sales module; printReceipt() wrappers preserve
+  callers elsewhere in the application.
+
+Validation performed:
+- JavaScript syntax checks for extracted module and all existing JS modules.
+- Confirmed extracted function names are absent from core and present once in js_sales.
+- Confirmed static GitHub Pages build has all GAS include tags expanded.
+- Confirmed module include order and ZIP integrity.
+
+Not performed by static checks:
+- Live Apps Script deployment, browser interaction, real payment, stock deduction,
+  barcode scanner, offline sync, and receipt printer tests. These remain required
+  on staging before production deployment.

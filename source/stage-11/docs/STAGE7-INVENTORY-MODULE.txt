@@ -1,0 +1,18 @@
+STAGE 7 — PERSEDIAAN, STOK OPNAME & KARTU STOK MODULARIZATION
+
+New module: gas/js_inventory.html
+
+Extracted workflows (logic preserved from Stage 6 source):
+- Inventory list, server-side filters/pagination, inventory batch table
+- Batch storage location editor
+- Create purchase plan from inventory row
+- Opening stock template download/import
+- Manual stock opname, batch-based opname, Excel template import
+- Opname history search/date filters
+- Stock card mutation list, product picker, filters and CSV export
+
+Module load order: dashboard -> product -> purchase -> sales -> returns -> inventory -> app core.
+
+Shared dependencies intentionally remain in core: inventory filter/cache/request state, stock revision handling, optimistic stock mutation, background reconciliation, generic table/paging helpers, and global navigation. Backend Code.gs and API contracts are unchanged.
+
+Validation scope: syntax/build/structure checks only. Live Apps Script, spreadsheet mutation, multi-user concurrency, FEFO and stock reconciliation tests must be run in staging before production deployment.

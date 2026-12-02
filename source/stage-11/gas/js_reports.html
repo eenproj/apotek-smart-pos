@@ -1,0 +1,89 @@
+<!-- Stage 8 — Report UI and preview module.
+     Dashboard charts remain in js_dashboard.html (Stage 2); this module owns the
+     Reports page, preview rendering, date/currency presentation and preview paging.
+     Backend getReportPreview()/generateReport() remain in Code.gs unchanged.
+     Shared runtime dependencies: DATA, TOKEN, $, call, opts, esc, money and customAlert.
+     Loaded before js_app_core.html to keep renderLaporan() globally available. -->
+<script>
+let REPORT_PREVIEW_PAGE=1, REPORT_PREVIEW_PAGE_SIZE=100, REPORT_PREVIEW_REQUEST=0;
+async function renderLaporan(){
+ $('view').innerHTML=`<div class="card"><div class="toolbar"><h3 style="margin:0">Laporan &amp; Kartu Stok</h3></div><div class="form-grid">
+ <div><label>Jenis Laporan</label><select id="repType" onchange="REPORT_PREVIEW_PAGE=1;loadReportPreview()"><option value="stockcard">Kartu Stok</option><option value="finance">Keuangan (Laba-Rugi)</option><option value="purchase">Pembelian</option><option value="sales">Penjualan</option><option value="stock">Persediaan</option><option value="negative">Stok Negatif</option><option value="expired">Stok Kadaluarsa</option><option value="returns">Retur</option><option value="pricehistory">Riwayat Harga (Price History Report)</option></select></div>
+ <div><label>Periode Dari</label><input id="repFrom" type="date" onchange="REPORT_PREVIEW_PAGE=1;loadReportPreview()"></div><div><label>Periode Sampai</label><input id="repTo" type="date" onchange="REPORT_PREVIEW_PAGE=1;loadReportPreview()"></div>
+ <div><label>Produk</label><select id="repProduct" onchange="REPORT_PREVIEW_PAGE=1;loadReportPreview()"><option value="">Semua</option>${opts(DATA.master.produk,'ID','NamaProduk')}</select></div>
+ <div class="full"><button class="btn primary" onclick="downloadReport('pdf')">Download PDF</button> <button class="btn success" onclick="downloadReport('xlsx')">Download Excel</button></div></div></div>
+ <div class="card" id="reportPreviewCard" style="margin-top:16px"><div class="toolbar" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 id="reportPreviewTitle" style="margin:0">Laporan Persediaan</h3><span id="reportPreviewCount" class="muted">Memuat data…</span></div><div id="reportPreview" class="muted" style="padding:14px 0">Memuat data laporan…</div></div>`;
+ await loadReportPreview();
+}
+function reportPreviewCurrency(v){return 'Rp '+Number(v||0).toLocaleString('id-ID',{maximumFractionDigits:0})}
+// Untuk laporan transaksi pembelian, penjualan, dan retur, tampilkan tanggal saja tanpa komponen waktu.
+// String tanggal dipertahankan apa adanya agar tidak mengalami pergeseran zona waktu.
+function reportPreviewDateOnly(value){
+ if(value===null||value===undefined||value==='')return value;
+ const raw=String(value).trim();
+ const iso=raw.match(/^(\d{4}-\d{2}-\d{2})/);if(iso)return iso[1];
+ const localized=raw.match(/^(\d{1,2}[\/-]\d{1,2}[\/-]\d{4})/);if(localized)return localized[1];
+ return raw.split(/[T ]/)[0]||raw;
+}
+function renderPriceHistoryTrendCell(row){
+ const latest=Number(row[6]||0),delta=Number(row[7]||0),pct=Number(row[8]||0);
+ const up=delta>0,down=delta<0,flat=!up&&!down;
+ const color=up?'#059669':down?'#dc2626':'#64748b';
+ const arrow=up?'↗':down?'↘':'→';
+ const signedPct=(pct>0?'+':pct<0?'-':'')+Math.abs(pct).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
+ const change=Math.abs(delta).toLocaleString('id-ID',{maximumFractionDigits:0});
+ return '<td style="min-width:180px;white-space:nowrap"><div style="font-size:16px;line-height:1.12;font-weight:750;letter-spacing:-.7px;color:#202938">'+latest.toLocaleString('id-ID',{maximumFractionDigits:0})+'</div><div style="display:flex;align-items:center;gap:5px;margin-top:5px;font-size:11px;line-height:1.25"><span aria-hidden="true" style="font-size:13px;line-height:1;color:'+color+'">'+arrow+'</span><span style="font-weight:600;color:'+color+'">'+change+' ('+signedPct+')</span></div></td>';
+}
+async function loadReportPreview(){
+ const host=$('reportPreview');if(!host)return;const request=++REPORT_PREVIEW_REQUEST;
+ const type=$('repType')?.value||'stockcard';$('reportPreviewTitle').textContent=({stockcard:'Kartu Stok',finance:'Laporan Keuangan (Laba-Rugi)',purchase:'Laporan Pembelian',sales:'Laporan Penjualan',stock:'Laporan Persediaan',negative:'Laporan Stok Negatif',expired:'Laporan Stok Kadaluarsa',returns:'Laporan Retur',pricehistory:'Laporan Riwayat Harga (Price History Report)'})[type]||'Laporan';
+ host.innerHTML='<div class="muted" style="padding:18px;text-align:center">Memuat data laporan…</div>';
+ try{
+  const r=await call('getReportPreview',TOKEN,type,$('repFrom')?.value||'',$('repTo')?.value||'',$('repProduct')?.value||'',REPORT_PREVIEW_PAGE,REPORT_PREVIEW_PAGE_SIZE);if(request!==REPORT_PREVIEW_REQUEST)return;
+  const fmtCount=n=>Number(n||0).toLocaleString('id-ID');
+  $('reportPreviewCount').textContent=type==='stock'
+   ? `${fmtCount(r.totalProducts)} Produk • ${fmtCount(r.totalBatches)} Batch`
+   : ['purchase','sales','negative','expired','pricehistory'].includes(type)
+    ? `${fmtCount(r.totalProducts)} Produk`
+    : type==='returns'
+     ? `Retur Pembelian: ${fmtCount(r.returnPurchaseProducts)} Produk • Retur Penjualan: ${fmtCount(r.returnSalesProducts)} Produk`
+     : Number(r.totalRows??(r.rows||[]).length).toLocaleString('id-ID')+' baris';
+  if(!r.rows||!r.rows.length){host.innerHTML='<div class="muted" style="padding:24px;text-align:center">Tidak ada data untuk jenis laporan dan filter yang dipilih.</div>';return}
+  const escVal=v=>esc(v===null||v===undefined?'—':v);
+  const summaryCfg={
+    stock:{label:'Total Nilai Aset (Rp.):',value:r.totalAssets||0,style:'border:1px solid #bbf7d0;background:#f0fdf4;color:#166534'},
+    sales:{label:'Total Penjualan (Rp.):',value:r.totalSales||0,style:'border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8'},
+    purchase:{label:'Total Pembelian (Rp.):',value:r.totalPurchase||0,style:'border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3'},
+    expired:{label:'Total Kerugian (Rp.):',value:r.totalLoss||0,style:'border:1px solid #fecaca;background:#fff7f7;color:#991b1b'}
+  };
+  const summary=summaryCfg[type];
+  const historyHint=type==='pricehistory'?'<div class="muted" style="margin:0 0 10px">Riwayat harga beli dicatat per pemasok dari transaksi pembelian; riwayat harga jual dicatat ketika harga pada Master Produk berubah.</div>':'';
+  const summaryHtml=summary?'<div style="display:flex;justify-content:flex-end;align-items:center;margin:0 0 10px;padding:10px 12px;border-radius:10px;'+summary.style+'"><span style="font-weight:700">'+summary.label+'&nbsp; '+reportPreviewCurrency(summary.value)+'</span></div>':'';
+  const isPriceHistory=type==='pricehistory';
+  const isStockCard=type==='stockcard';
+  const dateOnlyReport=['purchase','sales','returns'].includes(type);
+  // Kartu Stok dan Riwayat Harga menyembunyikan kolom Tanggal sesuai pengaturan tampilan sebelumnya.
+  const previewHeaders=isPriceHistory
+   ? r.headers.slice(1,5).concat(['Tren Harga'],r.headers.slice(9))
+   : isStockCard ? r.headers.filter((_,i)=>i!==0) : r.headers;
+  const dateColumnIndexes=dateOnlyReport?r.headers.map((h,i)=>/tanggal|date/i.test(String(h||''))?i:-1).filter(i=>i>=0):[];
+  const previewRows=r.rows.slice(0,500).map(row=>{
+   if(isPriceHistory){
+    const cells=row.slice(1,5).map((v,i)=>'<td>'+(((r.currencyIndexes||[]).includes(i+1))?reportPreviewCurrency(v):escVal(v))+'</td>');
+    cells.push(renderPriceHistoryTrendCell(row));
+    row.slice(9).forEach(v=>cells.push('<td>'+escVal(v)+'</td>'));
+    return '<tr>'+cells.join('')+'</tr>';
+   }
+   const displayRow=isStockCard?row.filter((_,i)=>i!==0):row;
+   return '<tr>'+displayRow.map((v,i)=>{
+    const sourceIndex=isStockCard?i+1:i;
+    const displayValue=dateColumnIndexes.includes(sourceIndex)?reportPreviewDateOnly(v):v;
+    return '<td>'+(((r.currencyIndexes||[]).includes(sourceIndex))?reportPreviewCurrency(displayValue):escVal(displayValue))+'</td>';
+   }).join('')+'</tr>';
+  }).join('');
+  const totalRows=Number(r.totalRows??r.rows.length)||0,totalPages=Math.max(1,Number(r.totalPages)||1),currentPage=Number(r.page)||1;
+  host.innerHTML=historyHint+summaryHtml+'<div class="table-wrap"><table class="table"><thead><tr>'+previewHeaders.map(h=>'<th>'+escVal(h)+'</th>').join('')+'</tr></thead><tbody>'+previewRows+'</tbody></table></div>'+(totalRows>r.rows.length?'<div class="stock-mutation-pagination"><span class="muted">Menampilkan '+((currentPage-1)*r.pageSize+1)+'–'+Math.min(currentPage*r.pageSize,totalRows)+' dari '+fmtCount(totalRows)+' baris</span><div class="pager-actions"><button class="btn sm" onclick="REPORT_PREVIEW_PAGE=Math.max(1,REPORT_PREVIEW_PAGE-1);loadReportPreview()" '+(currentPage<=1?'disabled':'')+'>‹ Prev</button><span class="muted">Halaman '+currentPage+' / '+totalPages+'</span><button class="btn sm" onclick="REPORT_PREVIEW_PAGE=Math.min('+totalPages+',REPORT_PREVIEW_PAGE+1);loadReportPreview()" '+(currentPage>=totalPages?'disabled':'')+'>Next ›</button></div></div>':'');
+ }catch(e){$('reportPreviewCount').textContent='Gagal memuat';host.innerHTML='<div class="error" style="padding:18px">'+esc(e.message||'Gagal memuat pratinjau laporan')+'</div>'}
+}
+
+</script>

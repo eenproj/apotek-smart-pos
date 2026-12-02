@@ -1,0 +1,24 @@
+STAGE 10 — MASTER DATA, SUPPLIER, PROFIL APOTEK & CONFIGURATION MODULARIZATION
+
+Baseline: Stage 9 package APOTEK_SMART_POS_MODULAR_PWA.
+
+New GAS partials:
+- js_master_data.html: renderSimpleMaster(), simpleForm(), saveSimple() for kategori, satuan, and rak. delMaster() remains in core because it is shared with product lifecycle operations.
+- js_supplier.html: renderSupplier(), supplierForm(), saveSupplier(). Existing window._edit usage and saveMaster('supplier', ...) payload are preserved.
+- js_pharmacy_profile.html: updateApotekBranding(), renderProfilApotek(), switchProfilApotekTab(), saveProfilApotek(). Profile tabs, required-field validation, logo preview/upload, branding refresh, profile status check, and dashboard return flow are retained.
+- js_configuration.html: renderPengaturan() and savePengaturan() for tax and default discount configuration.
+
+Unchanged / intentionally retained in js_app_core.html:
+- delMaster() because product and generic master data both use it.
+- refreshAfterMutation_(), DATA, TOKEN, USER, page(), modal helpers, and shared API transport.
+- renderManajemenAkses(), user management, tenant management, license management, and feature access. These are security/tenant administration workflows and remain in core for a later dedicated access/license stage rather than being mixed into ordinary configuration.
+- saveOfflineMaster()/restoreOfflineMaster() because they are shared offline cache infrastructure.
+
+Unchanged backend and contracts:
+- Code.gs is byte-for-byte unchanged from Stage 9.
+- No Spreadsheet schema, backend function, API name, or payload was changed.
+- Existing DOM IDs and inline event handler names are preserved.
+
+Load order: all four new partials are included before js_app_core.html, so the router can resolve renderSimpleMaster, renderSupplier, renderProfilApotek, renderPengaturan, and updateApotekBranding.
+
+Validation boundary: syntax checks and structural assertions are static checks only. Live Apps Script, multi-tenant authorization, logo upload, and mutation behavior must still be tested in staging.

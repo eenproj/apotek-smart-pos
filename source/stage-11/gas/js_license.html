@@ -1,0 +1,66 @@
+<!-- Stage 11D — Master / Delegated License Management.
+     Uses shared workspace helpers from js_tenant.html and existing global API transport. -->
+<script>
+async function renderLicenseManagement(){
+ if(!USER?.isLicenseOwner){$('view').innerHTML='<div class="card"><div class="error">Akses hanya untuk pemilik skrip.</div></div>';return;}
+ // Render shell terlebih dahulu agar navigasi dan status loading langsung terlihat.
+ $('view').innerHTML=`${renderLicenseWorkspaceTabs('licenses')}<div class="card"><div class="license-list-card-head"><div><h3>Daftar Lisensi Penggunaan</h3><p class="muted">Kelola lisensi master dan delegated, masa berlaku, serta status akses pengguna.</p></div></div><div class="muted" role="status" aria-live="polite" style="padding:24px 8px;text-align:center">Memuat daftar lisensi...</div></div>`;
+ if(window.lucide?.createIcons)window.lucide.createIcons();
+ let rows=[];try{rows=await call('listLicenses',TOKEN)||[];}catch(e){if(CURRENT_PAGE&&CURRENT_PAGE!=='licenses')return;$('view').innerHTML=renderLicenseWorkspaceTabs('licenses')+'<div class="card"><div class="error">'+esc(e.message)+'</div></div>';return;}
+ // Abaikan respons usang bila pengguna sudah berpindah menu selama request berjalan.
+ if(CURRENT_PAGE&&CURRENT_PAGE!=='licenses')return;
+ $('view').innerHTML=`${renderLicenseWorkspaceTabs('licenses')}<div class="card">
+  <div class="license-list-card-head">
+   <div><h3>Daftar Lisensi Penggunaan</h3><p class="muted">Kelola lisensi master dan delegated, masa berlaku, serta status akses pengguna.</p></div>
+   <button class="btn primary license-create-trigger" type="button" onclick="openLicenseCreateModal()"><i data-lucide="key-round" aria-hidden="true"></i><span>Tambah / Perpanjang Lisensi</span></button>
+  </div>
+  <div class="management-search"><label for="licenseTableSearch">🔎 Cari Lisensi</label><input id="licenseTableSearch" type="search" placeholder="Cari email, tipe, pembuat, tanggal, atau status..." oninput="filterManagementRows('licenseTableSearch','licenseTableHost')"></div>
+  <div id="licenseTableHost" class="table-wrap">${table(['Email','Tipe','Pembuat','Mulai','Durasi','Berakhir','Status','Aksi'],rows.map(x=>{const licenseType=String(x.LicenseType||'MASTER').toUpperCase();const isMaster=licenseType==='MASTER';return `<tr><td>${esc(x.Email)}</td><td><span class="badge ${isMaster?'green':'red'} license-type-badge">${esc(licenseType==='DELEGATED'?'Delegated':'Master')}</span></td><td>${esc(x.CreatedBy||'-')}</td><td>${esc(formatLicenseDate(x.StartDate))}</td><td>${esc(x.DurationDays)} hari</td><td>${esc(formatLicenseDate(x.ExpiryDate))}</td><td>${esc(x.Status)}</td><td class="license-actions-cell"><div class="license-actions"><button class="btn sm icon-btn license-action-btn ${String(x.Status).toUpperCase()==='AKTIF'?'danger':'success'}" type="button" title="${String(x.Status).toUpperCase()==='AKTIF'?'Nonaktifkan lisensi':'Aktifkan lisensi'}" aria-label="${String(x.Status).toUpperCase()==='AKTIF'?'Nonaktifkan lisensi':'Aktifkan lisensi'}" onclick='toggleLicense(${JSON.stringify(String(x.LicenseID||''))},${JSON.stringify(String(x.Status).toUpperCase()==='AKTIF'?'NONAKTIF':'AKTIF')})'>${apotekSvg('power')}</button><button class="btn sm icon-btn license-action-btn" type="button" title="Perpanjang lisensi" aria-label="Perpanjang lisensi" onclick="renewLicense('${esc(x.Email)}','${esc(x.LicenseID)}')">${apotekSvg('refresh-cw')}</button><button class="btn sm danger icon-btn license-action-btn" type="button" title="Hapus lisensi" aria-label="Hapus lisensi" onclick='permanentlyDeleteLicense(${JSON.stringify(String(x.LicenseID||''))},${JSON.stringify(String(x.Email||''))},${JSON.stringify(String(x.ParentLicenseID||''))})'>${apotekSvg('trash')}</button></div></td></tr>`}))}</div>
+ </div>`;
+ if(window.lucide?.createIcons)window.lucide.createIcons();
+}
+function openLicenseCreateModal(email='',licenseId=''){
+ const t=new Date(),today=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+ window._renewLicenseId=licenseId||'';
+ const body=`<div class="muted" style="margin-bottom:14px">Lisensi diikat ke email akun pengguna. Masa berlaku dihitung berdasarkan tanggal mulai dan durasi hari kalender.</div>
+ <div class="form-grid license-create-form">
+  <div class="full"><label for="licEmail">Email Pengguna</label><input id="licEmail" type="email" placeholder="pengguna@email.com" value="${esc(email)}" autocomplete="email"></div>
+  <div><label for="licStart">Tanggal Mulai</label><input id="licStart" type="date" value="${today}"></div>
+  <div><label for="licDays">Durasi (hari)</label><input id="licDays" type="number" min="1" max="3650" value="30"></div>
+ </div><div id="licenseCreateError" class="error" role="alert"></div>
+ <div class="modal-actions"><button class="btn" type="button" onclick="closeModal()">Batal</button><button class="btn primary" type="button" onclick="submitLicense()">Simpan Lisensi</button></div>`;
+ openModal(licenseId?'Perpanjang Lisensi':'Tambah / Perpanjang Lisensi',body);
+ setTimeout(()=>$('licEmail')?.focus(),40);
+}
+async function submitLicense(){
+ const email=$('licEmail')?.value.trim()||'',start=$('licStart')?.value||'',days=Number($('licDays')?.value||0);
+ const error=$('licenseCreateError');
+ if(!email||!start||!Number.isInteger(days)||days<1||days>3650){if(error)error.textContent='Lengkapi email, tanggal mulai, dan durasi 1–3650 hari.';return;}
+ const btn=document.querySelector('#modal .modal-actions button.primary');
+ if(btn){btn.disabled=true;btn.textContent='Menyimpan...';}
+ try{
+  const r=await call('saveLicense',TOKEN,{LicenseID:window._renewLicenseId||'',Email:email,StartDate:start,DurationDays:days,Status:'AKTIF'});
+  window._renewLicenseId='';
+  closeModal();
+  showToast('Lisensi tersimpan sampai '+r.license.ExpiryDate);
+  await renderLicenseManagement();
+ }catch(e){if(error)error.textContent=e.message||'Gagal menyimpan lisensi.';if(btn){btn.disabled=false;btn.textContent='Simpan Lisensi';}}
+}
+async function toggleLicense(id,status){try{id=String(id||'').trim();if(!id){customAlert('ID lisensi belum tersedia. Muat ulang daftar lisensi terlebih dahulu.');return;}await call('setLicenseStatus',TOKEN,id,status);showToast('Status lisensi diperbarui.');await renderLicenseManagement();}catch(e){customAlert(e.message);}}
+
+async function permanentlyDeleteLicense(id,email,parentLicenseId){
+ const isChild=!!String(parentLicenseId||'').trim();
+ const detail=isChild
+  ?'Lisensi yang dipilih adalah lisensi turunan. Hanya record lisensi ini yang akan dihapus.'
+  :'Lisensi yang dipilih adalah lisensi induk. Seluruh record lisensi turunannya akan ikut dihapus.';
+ const ok=await customConfirm('Hapus permanen lisensi '+email+' (LicenseID: '+id+')?\\n\\n'+detail+'\\n\\nAkun pengguna tetap tersimpan. Pengguna tanpa lisensi aktif tidak dapat login. Tindakan ini tidak dapat dibatalkan.');
+ if(!ok)return;
+ try{
+  const result=await call('deleteLicenseRecord',TOKEN,id);
+  showToast('Lisensi dihapus. '+(result.deletedCount||1)+' record lisensi dihapus.');
+  await renderLicenseManagement();
+ }catch(e){customAlert(e.message||e);}
+}
+function renewLicense(email,id){openLicenseCreateModal(email,id);}
+
+</script>

@@ -1,4 +1,0 @@
-{
-  "builder": "tools/package-deployments.py",
-  "owned_output": "dist/deploy/pwa"
-}

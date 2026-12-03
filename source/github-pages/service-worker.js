@@ -1,5 +1,5 @@
 /* APOTEK SMART POS Service Worker — Cache First for static app shell assets. */
-const SW_VERSION='apotek-shell-v5-stage11';
+const SW_VERSION='apotek-shell-v8-stage12-st12-03';
 const SHELL_CACHE=SW_VERSION+'-shell';
 const STATIC_CACHE=SW_VERSION+'-static';
 const SHELL_URLS=['./','./index.html','./manifest.webmanifest','./pwa-config.js','./api-bridge.js','./icons/icon-192.png','./icons/icon-512.png'];

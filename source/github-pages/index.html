@@ -6874,7 +6874,7 @@ body:has(#app.product-scanner-locked) .modal-backdrop{pointer-events:none!import
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#123b63">
 </head>
-<body data-reset-token="<?= passwordResetToken || '' ?>">
+<body>
 
 <div id="sessionBootstrap" class="session-bootstrap" role="status" aria-live="polite"><div class="session-bootstrap-card"><span class="session-bootstrap-spinner"></span><strong>Memeriksa sesi aplikasi...</strong><span>Mohon tunggu sebentar.</span></div></div>
 <div id="login" class="login hidden">
@@ -9229,7 +9229,7 @@ async function rollbackIntegrityRepairPlanUI_(){
   if(confirmText!=='ROLLBACK REPAIR '+id)throw new Error('Konfirmasi tidak sesuai. Ketik ROLLBACK REPAIR '+id);
   if(!confirm('Rollback akan mengembalikan nilai BEFORE untuk Repair Plan '+id+'. Lanjutkan setelah memastikan tenant dan backup?'))return;
   if(host)host.innerHTML='<div class="muted">Menjalankan backup, pemeriksaan konflik, rollback, dan verifikasi...</div>';
-  const meta=await call('getIntegrityRepairPlanVersion',TOKEN,tenant,id);const r=await call('rollbackIntegrityRepairPlan',TOKEN,tenant,id,confirmText,meta.version,meta.planChecksum);
+  const meta=await call('getIntegrityRepairPlanVersion',TOKEN,tenant,id);if(!meta||meta.ok!==true)throw new Error('Metadata Repair Plan tidak valid.');if(String(meta.status||'').toUpperCase()!=='APPLIED'||meta.canRollback!==true)throw new Error('Rollback hanya tersedia untuk Repair Plan berstatus APPLIED. Status saat ini: '+String(meta.status||'UNKNOWN'));if(!Number.isFinite(Number(meta.version))||!meta.planChecksum)throw new Error('Metadata versi/checksum Repair Plan tidak lengkap.');const r=await call('rollbackIntegrityRepairPlan',TOKEN,tenant,id,confirmText,meta.version,meta.planChecksum);
   if(host)host.innerHTML='<div class="ie-note">'+esc(r.message||'Rollback selesai')+'<br>Sel dipulihkan: '+Number(r.restored||0)+' · Verifikasi: '+esc(r.verification||'')+'</div>'+srTable_([r.postRollbackIntegrity||{}]);
   await loadRecoveryAuditUI_();await loadTransactionRecoveryQueueUI_();
  }catch(e){if(host)host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}
@@ -11731,7 +11731,7 @@ let PURCHASE_INVOICE_OPTIONS=[];
 // v115.2 — external camera scanner bridge (GitHub Pages) + physical barcode scanners
 // IMPORTANT: replace SCANNER_BASE_URL with the deployed GitHub Pages URL, then redeploy Apps Script.
 const SCANNER_BASE_URL = 'https://eenproj.github.io/apotek-barcode-scanner/';
-const APOTEK_BARCODE_BRIDGE_URL = String((window.APOTEK_PWA_CONFIG||{}).gasWebAppUrl||'');
+const APOTEK_BARCODE_BRIDGE_URL = String((((window.APOTEK_PWA_CONFIG||{}).backend||{}).mode==='candidate'?(((window.APOTEK_PWA_CONFIG||{}).backend||{}).candidate||{}):(((window.APOTEK_PWA_CONFIG||{}).backend||{}).active||{})).url||'');
 let BARCODE_SCAN_MODE='kasir', BARCODE_LAST_VALUE='', BARCODE_LAST_AT=0, BARCODE_BUFFER='', BARCODE_BUFFER_AT=0, BARCODE_PILL_TIMER=null;
 const UNIFIED_BARCODE_ENGINE={version:'1.2.0-session-isolation',lastCode:'',lastAt:0,lastSource:'',lastBySource:Object.create(null),dedupeMs:320,keyboardGapMs:120,keyboardMaxDurationMs:1800,maxLength:128,enabled:true};
 let BARCODE_SCANNER_SESSION_ID='',BARCODE_SCANNER_SESSION_ACTIVE=false,BARCODE_SCANNER_SESSION_SEQ=0;

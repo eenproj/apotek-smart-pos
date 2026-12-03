@@ -197,7 +197,7 @@ async function rollbackIntegrityRepairPlanUI_(){
   if(confirmText!=='ROLLBACK REPAIR '+id)throw new Error('Konfirmasi tidak sesuai. Ketik ROLLBACK REPAIR '+id);
   if(!confirm('Rollback akan mengembalikan nilai BEFORE untuk Repair Plan '+id+'. Lanjutkan setelah memastikan tenant dan backup?'))return;
   if(host)host.innerHTML='<div class="muted">Menjalankan backup, pemeriksaan konflik, rollback, dan verifikasi...</div>';
-  const meta=await call('getIntegrityRepairPlanVersion',TOKEN,tenant,id);const r=await call('rollbackIntegrityRepairPlan',TOKEN,tenant,id,confirmText,meta.version,meta.planChecksum);
+  const meta=await call('getIntegrityRepairPlanVersion',TOKEN,tenant,id);if(!meta||meta.ok!==true)throw new Error('Metadata Repair Plan tidak valid.');if(String(meta.status||'').toUpperCase()!=='APPLIED'||meta.canRollback!==true)throw new Error('Rollback hanya tersedia untuk Repair Plan berstatus APPLIED. Status saat ini: '+String(meta.status||'UNKNOWN'));if(!Number.isFinite(Number(meta.version))||!meta.planChecksum)throw new Error('Metadata versi/checksum Repair Plan tidak lengkap.');const r=await call('rollbackIntegrityRepairPlan',TOKEN,tenant,id,confirmText,meta.version,meta.planChecksum);
   if(host)host.innerHTML='<div class="ie-note">'+esc(r.message||'Rollback selesai')+'<br>Sel dipulihkan: '+Number(r.restored||0)+' · Verifikasi: '+esc(r.verification||'')+'</div>'+srTable_([r.postRollbackIntegrity||{}]);
   await loadRecoveryAuditUI_();await loadTransactionRecoveryQueueUI_();
  }catch(e){if(host)host.innerHTML='<div class="error">'+esc(e.message||e)+'</div>';}

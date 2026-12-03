@@ -10077,6 +10077,54 @@ function integrityRepairClaimRollback_(key,id,tenantCode,expectedVersion,expecte
  } finally {lock.releaseLock();}
 }
 
+/**
+ * Return minimal, tenant-scoped Repair Plan version metadata for guarded rollback.
+ * Does not expose the plan's cell-level changes or evidence to the PWA client.
+ */
+function getIntegrityRepairPlanVersion(token, tenantCode, planId) {
+  const ctx = integrityOwnerContext_(token, tenantCode);
+  const id = String(planId || '').trim().toUpperCase();
+  if (!/^[A-F0-9]{16}$/.test(id)) throw new Error('Repair Plan ID tidak valid.');
+
+  const key = INTEGRITY_REPAIR_PLAN_PREFIX_ + id;
+  const raw = PropertiesService.getScriptProperties().getProperty(key);
+  if (!raw) throw new Error('Repair Plan tidak ditemukan atau sudah kedaluwarsa.');
+
+  let plan;
+  try {
+    plan = JSON.parse(raw);
+  } catch (err) {
+    throw new Error('Metadata Repair Plan tidak dapat dibaca; rollback ditolak.');
+  }
+
+  if (!plan || String(plan.id || '').toUpperCase() !== id)
+    throw new Error('Identitas Repair Plan tidak cocok.');
+  if (String(plan.tenantCode || '').toUpperCase() !== String(ctx.tenant.code || '').toUpperCase())
+    throw new Error('Tenant Repair Plan tidak cocok.');
+
+  // Validate stored checksum before returning the version that the client approves.
+  integrityRepairAssertVersion_(plan);
+
+  const expiresAtMs = Number(plan.expiresAt || 0);
+  const expiresAt = expiresAtMs > 0 ? new Date(expiresAtMs).toISOString() : null;
+  const status = String(plan.status || '').toUpperCase();
+  return {
+    ok: true,
+    planId: id,
+    tenantCode: ctx.tenant.code,
+    status: status,
+    version: Number(plan.version),
+    planChecksum: String(plan.planChecksum),
+    changeCount: Array.isArray(plan.changes) ? plan.changes.length : 0,
+    createdAt: plan.createdAt || null,
+    updatedAt: plan.updatedAt || null,
+    appliedAt: plan.appliedAt || null,
+    expiresAt: expiresAt,
+    expired: !!(expiresAtMs && Date.now() > expiresAtMs),
+    canRollback: status === 'APPLIED'
+  };
+}
+
 function rollbackIntegrityRepairPlan(token,tenantCode,planId,confirmation,expectedVersion,expectedChecksum){
  const ctx=integrityOwnerContext_(token,tenantCode),id=String(planId||'').trim().toUpperCase(),key=INTEGRITY_REPAIR_PLAN_PREFIX_+id;
  const raw=PropertiesService.getScriptProperties().getProperty(key);if(!raw)throw new Error('Repair Plan tidak ditemukan atau belum memiliki snapshot rollback.');
@@ -10542,6 +10590,7 @@ function getSystemHealthHistory(token){
  */
 var APOTEK_PWA_GATEWAY_ORIGINS_PROP_ = 'APOTEK_PWA_GATEWAY_ALLOWED_ORIGINS_V1';
 var APOTEK_PWA_GATEWAY_ALLOWLIST_ = new Set([
+  'pwaGetBackendReleaseInfoV1',
   'bootstrapShell', // Hotfix 4.9.1: progressive dashboard shell bootstrap
   'pullBarcodeQueue','acknowledgeBarcodeQueue',
   "bootstrap",
@@ -10587,6 +10636,7 @@ var APOTEK_PWA_GATEWAY_ALLOWLIST_ = new Set([
   "getIntegrityMonitoringStatus",
   "getIntegrityRecoveryAudit",
   "getIntegrityRepairHistory",
+  "getIntegrityRepairPlanVersion",
   "getInventory",
   "getInventoryPage",
   "getKasirRecentTransactions",
@@ -10676,6 +10726,7 @@ var APOTEK_PWA_GATEWAY_ALLOWLIST_ = new Set([
   'pwaGatewayE2eProbeV1'
 ]);
 var APOTEK_PWA_GATEWAY_PUBLIC_METHODS_ = new Set([
+  'pwaGetBackendReleaseInfoV1',
   'login','requestPasswordReset','validatePasswordResetToken','completePasswordReset',
   'pwaLoginV12','pwaRefreshV12','pwaGatewayE2eProbeV1'
 ]);
@@ -10896,6 +10947,21 @@ function pwaLogoutV12_(accessToken,refreshToken){
   if(refresh){var rkey=APOTEK_PWA_V12_REFRESH_PREFIX_+refresh,rraw=cache.get(rkey);cache.remove(rkey);if(rraw){try{var rr=JSON.parse(rraw);if(!legacy)legacy=String(rr.legacyToken||'');if(rr.accessToken)cache.remove(APOTEK_PWA_V12_ACCESS_PREFIX_+rr.accessToken);}catch(e){}}}
   if(legacy){try{logout(legacy);}catch(e){}}
   return {ok:true};
+}
+
+// ST12-02: immutable code-level identity for this backend release.
+// Update this constant only when preparing a deliberately identified backend release.
+var APOTEK_BACKEND_RELEASE_ID_ = 'APOTEK_ST12_02_PRODUCTION_2026_12_03';
+function pwaGetBackendReleaseInfoV1() {
+  return {
+    ok:true,
+    releaseId:APOTEK_BACKEND_RELEASE_ID_,
+    apiProtocol:'pwa_api_v1',
+    gatewayProtocol:'APOTEK_PWA_GATEWAY_V1',
+    scriptId:ScriptApp.getScriptId(),
+    serviceUrl:ScriptApp.getService().getUrl() || '',
+    checkedAt:new Date().toISOString()
+  };
 }
 
 // Public gateway entry points (names must match the explicit allowlist).

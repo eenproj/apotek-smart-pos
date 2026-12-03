@@ -1,4 +1,4 @@
-/* APOTEK PWA API Bridge Client v1.9.4 — Response Acceptance, ACK Delivery & Lifecycle Finalization Assurance C3.3.3.
+/* APOTEK PWA API Bridge Client v1.9.5 — Backend Release Isolation ST12-02.
  * Based on C3.3 Gateway Iframe Lifecycle Optimization.
  * Adds fail-safe initialization status and deterministic runtime diagnostics.
  * Fast barcode lookup remains read-only and is never automatically retried.
@@ -7,12 +7,19 @@
   "use strict";
   const initStartedAt = Date.now();
   window.ApotekApiBridgeStatus = {
-    state: "INITIALIZING", version: "1.9.4-response-ack-finalization-c3.3.3",
+    state: "INITIALIZING", version: "1.9.5-release-isolation-st12-02",
     startedAt: new Date(initStartedAt).toISOString(), completedAt: null, error: null
   };
   try {
   const cfg = window.APOTEK_PWA_CONFIG || {};
-  const endpoint = String(cfg.gasWebAppUrl || "").trim();
+  const backendCfg = cfg.backend || {};
+  const backendMode = String(backendCfg.mode || "active").toLowerCase();
+  const selectedBackend = backendMode === "candidate" ? (backendCfg.candidate || {}) : (backendCfg.active || {});
+  const endpoint = String(selectedBackend.url || (backendMode === "active" ? cfg.gasWebAppUrl : "") || "").trim();
+  const expectedReleaseId = String(selectedBackend.expectedReleaseId || "").trim();
+  const requireReleaseVerification = backendCfg.requireReleaseVerification === true && selectedBackend.requireReleaseVerification !== false;
+  let backendReleaseVerification = null;
+  if (!endpoint) throw new Error("Backend endpoint belum dikonfigurasi untuk mode " + backendMode + ". Fallback ke endpoint lain dinonaktifkan.");
   const pending = new Map();
   // Completed requests remain briefly addressable so duplicate gateway deliveries
   // can be ACKed instead of being misclassified as unknown requests.
@@ -458,7 +465,7 @@
     settleMessage(event, data);
   });
 
-  function rawPost(method, args, requestIdOverride) {
+  function rawPostTransport(method, args, requestIdOverride) {
     if (!validEndpoint(endpoint)) return Promise.reject(new Error("URL Apps Script belum dikonfigurasi."));
     if (!navigator.onLine) return Promise.reject(new Error("Perangkat sedang offline. API server tidak dapat dipanggil."));
     const isFastBarcodeLookup=String(method)==="getBarcodeProductFast";
@@ -581,6 +588,26 @@
     });
   }
 
+  async function verifyBackendRelease(force) {
+    if (!requireReleaseVerification) return {ok:true,verified:false,reason:"verification_not_required"};
+    if (!expectedReleaseId) throw new Error("Expected backend release ID belum dikonfigurasi.");
+    if (!force && backendReleaseVerification && backendReleaseVerification.ok === true) return backendReleaseVerification;
+    const result = await rawPostTransport("pwaGetBackendReleaseInfoV1", [], makeId());
+    const info = result && (result.data || result);
+    if (!info || info.ok !== true || String(info.releaseId || "") !== expectedReleaseId) {
+      backendReleaseVerification = {ok:false,expectedReleaseId,actualReleaseId:String(info && info.releaseId || ""),scriptId:String(info && info.scriptId || "")};
+      record("BACKEND_RELEASE_MISMATCH", backendReleaseVerification);
+      throw new Error("Backend release tidak cocok. Expected: " + expectedReleaseId + "; actual: " + backendReleaseVerification.actualReleaseId + ". Request aplikasi dihentikan demi keamanan.");
+    }
+    backendReleaseVerification = {ok:true,verified:true,releaseId:info.releaseId,scriptId:info.scriptId,serviceUrl:info.serviceUrl,checkedAt:info.checkedAt,endpointHost:(new URL(endpoint)).host};
+    record("BACKEND_RELEASE_VERIFIED", {releaseId:info.releaseId,scriptId:info.scriptId,endpointHost:backendReleaseVerification.endpointHost});
+    return backendReleaseVerification;
+  }
+  function rawPost(method, args, requestIdOverride) {
+    if (method === "pwaGetBackendReleaseInfoV1" || !requireReleaseVerification) return rawPostTransport(method,args,requestIdOverride);
+    return verifyBackendRelease(false).then(() => rawPostTransport(method,args,requestIdOverride));
+  }
+
   function applyAuth(r) {
     if (!r || r.ok !== true || !r.accessToken || !r.refreshToken) throw new Error(r && r.message || "Respons autentikasi tidak valid.");
     auth = { accessToken:r.accessToken, refreshToken:r.refreshToken, accessDeadline:Date.now()+Math.max(30,Number(r.accessExpiresIn)||900)*1000, user:r.user||null, tenant:r.tenant||null };
@@ -654,7 +681,9 @@
     return restorePromise;
   }
   const bridge = {
-    version:"1.9.4-response-ack-finalization-c3.3.3",
+    version:"1.9.5-release-isolation-st12-02",
+    getBackendConfiguration() { return {mode:backendMode,endpointConfigured:!!endpoint,endpointHost:endpoint?(new URL(endpoint)).host:"",expectedReleaseId,requireReleaseVerification,verification:backendReleaseVerification}; },
+    verifyBackendRelease(force) { return verifyBackendRelease(force === true); },
     getLifecycleSummary() {
       const counts = {};
       for (const item of lifecycle.values()) counts[item.state]=(counts[item.state]||0)+1;
@@ -705,7 +734,7 @@
   }
   } catch (error) {
     const detail = { name:String(error && error.name || "Error"), message:String(error && error.message || error).slice(0,500), stack:String(error && error.stack || "").slice(0,1800), at:new Date().toISOString() };
-    window.ApotekApiBridgeStatus = { state:"FAILED", version:"1.9.4-response-ack-finalization-c3.3.3", startedAt:new Date(initStartedAt).toISOString(), completedAt:new Date().toISOString(), error:detail };
+    window.ApotekApiBridgeStatus = { state:"FAILED", version:"1.9.5-release-isolation-st12-02", startedAt:new Date(initStartedAt).toISOString(), completedAt:new Date().toISOString(), error:detail };
     try { console.error("[APOTEK_PWA_BRIDGE] BRIDGE_INITIALIZATION_FAILED", detail); } catch (_) {}
   }
 })();

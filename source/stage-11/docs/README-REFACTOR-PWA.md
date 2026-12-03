@@ -109,3 +109,8 @@ because router and sidebar enforcement consume it. Tenant/license workspace help
 in `js_tenant.html` and are loaded before `js_license.html`. Password reset URL handling
 remains in `js_password_reset.html`. No backend/API or spreadsheet schema changes were made.
 See `STAGE11-USER-ROLE-TENANT-LICENSE-MODULE.txt` for extraction scope and staging tests.
+
+## Stage 12 — Audit Remediation
+
+- ST12-01: Repair Plan Version Metadata API. Lihat `STAGE12-01-REPAIR-PLAN-VERSION-METADATA-API.md` untuk perubahan, batasan, dan skenario staging.
+- GitHub Pages service worker cache version: `apotek-shell-v6-stage12-st12-01`.

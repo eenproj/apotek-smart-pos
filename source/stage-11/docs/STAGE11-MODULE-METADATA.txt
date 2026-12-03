@@ -1,1 +1,0 @@
-Stage 11 source baseline: Stage 10 package uploaded in this conversation.\nBackend Code.gs SHA-256: 6c2c1be60287e3fea93693663b236555975d5c5f7a3aef143277e6d3da3ebed5\nCore JS bytes after extraction: 253229\nExtracted module sizes:\njs_access_control.html: 5356 bytes\njs_user_management.html: 13688 bytes\njs_tenant.html: 13966 bytes\njs_license.html: 7212 bytes\n

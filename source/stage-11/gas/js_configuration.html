@@ -1,7 +1,0 @@
-<!-- Stage 10: Tax and discount configuration UI. -->
-<script>
-async function renderPengaturan(){try{const c=await call('getConfig',TOKEN);$('view').innerHTML=`<div class="card"><div class="toolbar"><h3 style="margin:0">Konfigurasi Pajak &amp; Diskon</h3></div><div class="form-grid"><div><label>Pajak Default (%)</label><input id="cfgTax" type="number" min="0" max="100" step="0.01" value="${Number(c.taxPercent||0)}"></div><div><label>Diskon Default (%)</label><input id="cfgDisc" type="number" min="0" max="100" step="0.01" value="${Number(c.defaultDiscount||0)}"></div><div class="full">${formButton('Simpan','savePengaturan()')}</div></div></div>`}catch(e){$('view').innerHTML='<div class="error">'+esc(e.message)+'</div>'}}
-
-async function savePengaturan(){try{await call('saveConfig',TOKEN,{taxPercent:$('cfgTax').value,defaultDiscount:$('cfgDisc').value});showToast('Konfigurasi pajak dan diskon tersimpan')}catch(e){customAlert(e.message)}}
-
-</script>
